@@ -6,7 +6,7 @@
 인프라(AWS 자원)는 이 레포가 아니라 [venfit-infra-central](https://github.com/refactory-lgcns6th/venfit-infra-central)에 있다.
 이 레포는 그 위에서 도는 **내용물**(코드, 이미지, 테이블)을 맡는다.
 
-> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품까지 있다. `daily`, `migrate`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
+> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드까지 있다(이 레포에서 AWS로 올리는 것은 아직). `daily`, `migrate`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
 > 테이블, 수집, 용어집은 데이터 파이프라인과 메타데이터 명세가 확정된 뒤 만든다.
 
 ## 하는 일
@@ -27,7 +27,7 @@ common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 로그, 재시도, 
 collector/     (예정) 공공 API·파일·홈페이지 수집, 사업자번호·국세청 확인, 규칙 추출
 glossary/      (예정) 품목 용어집 생성 도구
 bundle/        (예정) Parquet 배포 묶음 만들기 + 서명
-api/           (예정, 아직 폴더 없음) 배포 API (AWS Lambda)
+api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
 migrations/    (예정) 중앙 DB 테이블 SQL (V1__..., V2__...)
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
 scripts/       노트북 개발 환경 준비
