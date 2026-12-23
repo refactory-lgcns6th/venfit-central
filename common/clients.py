@@ -1,5 +1,8 @@
 """PostgreSQL, Neo4j, AWS 연결."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import boto3
 import neo4j
 import psycopg
@@ -10,7 +13,11 @@ from common.config import DbSettings, Neo4jSettings, Settings
 from common.retry import retry
 
 
-def connect_db(db: DbSettings) -> psycopg.Connection:
+class LockedError(Exception):
+    """같은 일을 하는 다른 작업이 돌고 있다."""
+
+
+def connect_db(db: DbSettings, *, autocommit: bool = False) -> psycopg.Connection:
     """`with connect_db(...) as conn:`으로 쓴다. 정상이면 커밋, 예외면 롤백하고 닫힌다."""
     return retry(
         lambda: psycopg.connect(
@@ -22,9 +29,27 @@ def connect_db(db: DbSettings) -> psycopg.Connection:
             sslmode=db.sslmode,
             connect_timeout=10,
             application_name="venfit-central",
+            autocommit=autocommit,
         ),
         on=psycopg.OperationalError,
     )
+
+
+@contextmanager
+def advisory_lock(conn: psycopg.Connection, name: str) -> Iterator[None]:
+    """같은 이름의 일이 두 번 겹쳐 돌지 않게 한다. 기다리지 않고 LockedError를 낸다.
+
+    연결이 끊기면 PostgreSQL이 스스로 푼다. conn은 autocommit이어야 한다.
+    """
+    key = f"venfit-central:{name}"
+    locked = conn.execute("select pg_try_advisory_lock(hashtextextended(%s, 0))", (key,))
+    if not locked.fetchone()[0]:
+        raise LockedError(f"다른 {name} 작업이 돌고 있다")
+    try:
+        yield
+    finally:
+        if not conn.broken:
+            conn.execute("select pg_advisory_unlock(hashtextextended(%s, 0))", (key,))
 
 
 def connect_neo4j(settings: Neo4jSettings) -> neo4j.Driver:

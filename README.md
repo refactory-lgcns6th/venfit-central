@@ -6,7 +6,7 @@
 인프라(AWS 자원)는 이 레포가 아니라 [venfit-infra-central](https://github.com/refactory-lgcns6th/venfit-infra-central)에 있다.
 이 레포는 그 위에서 도는 **내용물**(코드, 이미지, 테이블)을 맡는다.
 
-> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드, 배포 워크플로까지 있다(AWS에는 아직 올리지 않았다). `daily`, `migrate`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
+> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드, 배포 워크플로까지 있다(AWS에는 아직 올리지 않았다). `migrate`는 동작하고, `daily`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
 > 테이블, 수집, 용어집은 데이터 파이프라인과 메타데이터 명세가 확정된 뒤 만든다.
 
 ## 하는 일
@@ -49,6 +49,7 @@ uv run --env-file .env python -m common.cli check          # 연결 확인
 
 - 배치 이미지로 확인: `docker compose run --rm --build batch check`
 - 검사: `uv run ruff check`, `uv run ruff format --check`, `uv run pytest`. PR에서도 같은 검사가 돈다.
+- DB와 AWS 대용 서버를 쓰는 시험: `uv run --env-file .env pytest -m services`. 시험용 DB를 따로 만들고 지워 개발 데이터는 건드리지 않는다.
 - AWS 대용 서버(moto)는 S3, KMS, Secrets Manager를 흉내 낸다. `.env`의 `AWS_ENDPOINT_URL` 때문에 진짜 AWS로 가지 않는다.
 - `venfit-deploy`의 노트북용 Neo4j와 같은 포트(7474, 7687)를 쓴다. 둘 중 하나만 켠다.
 - 비밀번호를 바꾸려면 `docker compose down -v`로 데이터까지 지우고 `.env`를 다시 만든다.

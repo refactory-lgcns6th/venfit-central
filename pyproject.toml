@@ -30,4 +30,5 @@ select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "--strict-markers --strict-config"
+addopts = "--strict-markers --strict-config -m 'not services'"
+markers = ["services: docker compose로 띄운 PostgreSQL과 AWS 대용 서버가 필요하다"]

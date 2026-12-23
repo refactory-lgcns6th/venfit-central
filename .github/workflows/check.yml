@@ -39,4 +39,6 @@ jobs:
       - run: uv run --locked python scripts/init_env.py
       - run: docker compose up -d --wait
       - run: uv run --env-file .env python scripts/local_aws.py
+      - run: uv run --env-file .env pytest -m services
       - run: docker compose run --rm --build batch check
+      - run: docker compose run --rm batch migrate
