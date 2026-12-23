@@ -1,0 +1,58 @@
+# 노트북 개발 환경. 내 컴퓨터에서만 붙을 수 있다(127.0.0.1). 쓰는 법은 README "노트북에서 돌리기"
+name: venfit-central
+services:
+  postgres:
+    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    ports: ["127.0.0.1:5432:5432"]
+    environment:
+      POSTGRES_DB: venfit
+      POSTGRES_USER: venfit_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?scripts/init_env.py로 .env를 만든다}
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      # 처음 만들 때 잠깐 뜨는 임시 서버는 TCP를 열지 않는다
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "venfit_admin", "-d", "venfit"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # 고객사·중앙과 같은 버전(venfit-deploy versions.env). 올릴 때 함께 올린다
+  neo4j:
+    image: neo4j:5.26.35-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?scripts/init_env.py로 .env를 만든다}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+      NEO4J_dbms_usage__report_enabled: "false"
+    volumes: ["neo4j-data:/data"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7687"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # AWS 대용(S3, KMS, Secrets Manager). 메모리에만 있어 다시 켜면 비므로 scripts/local_aws.py를 다시 돌린다
+  aws:
+    image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+    ports: ["127.0.0.1:5000:5000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/moto-api/')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # 배치 이미지 확인용. docker compose run --rm --build batch check
+  batch:
+    profiles: ["batch"]
+    build: .
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+      NEO4J_URI: bolt://neo4j:7687
+      AWS_ENDPOINT_URL: http://aws:5000
+
+volumes:
+  postgres-data:
+  neo4j-data:

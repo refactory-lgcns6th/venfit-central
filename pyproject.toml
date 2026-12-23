@@ -1,0 +1,32 @@
+[project]
+name = "venfit-central"
+version = "0.1.0"
+description = "벤핏 중앙 서버 앱: 수집 배치, 용어집, 배포 묶음"
+# Fargate 이미지와 배포 API Lambda(venfit-infra-central api.tf)가 모두 3.12다
+requires-python = "==3.12.*"
+dependencies = [
+    "boto3>=1.45.7,<2",
+    "neo4j>=6.4.1,<7",
+    "psycopg[binary]>=3.3.10,<4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0,<10",
+    "ruff>=0.17.8,<0.18",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers --strict-config"
