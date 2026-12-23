@@ -6,7 +6,8 @@
 인프라(AWS 자원)는 이 레포가 아니라 [venfit-infra-central](https://github.com/refactory-lgcns6th/venfit-infra-central)에 있다.
 이 레포는 그 위에서 도는 **내용물**(코드, 이미지, 테이블)을 맡는다.
 
-> 상태: README만 있음. 아래는 계획한 구성이다.
+> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품까지 있다. `daily`, `migrate`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
+> 테이블, 수집, 용어집은 데이터 파이프라인과 메타데이터 명세가 확정된 뒤 만든다.
 
 ## 하는 일
 
@@ -19,17 +20,39 @@
 | 배포 API | 고객사 키를 확인하고 짧게 유효한 다운로드 주소(S3 서명 URL)를 준다 |
 | 중앙 DB | 메타데이터 DB v3의 중앙 14개 테이블 스키마(마이그레이션) |
 
-## 계획한 폴더 구성
+## 폴더 구성
 
 ```
-collector/     공공 API·파일·홈페이지 수집, 사업자번호·국세청 확인, 규칙 추출
-glossary/      품목 용어집 생성 도구
-bundle/        Parquet 배포 묶음 만들기 + 서명
-api/           배포 API (AWS Lambda)
-migrations/    중앙 DB 테이블 SQL (V1__..., V2__...)
+common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 로그, 재시도, 명령(cli)
+collector/     (예정) 공공 API·파일·홈페이지 수집, 사업자번호·국세청 확인, 규칙 추출
+glossary/      (예정) 품목 용어집 생성 도구
+bundle/        (예정) Parquet 배포 묶음 만들기 + 서명
+api/           (예정, 아직 폴더 없음) 배포 API (AWS Lambda)
+migrations/    (예정) 중앙 DB 테이블 SQL (V1__..., V2__...)
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
-Dockerfile     수집 배치 이미지 (명령: daily, migrate, glossary, bundle)
+scripts/       노트북 개발 환경 준비
+Dockerfile     수집 배치 이미지 (명령: daily, migrate, glossary, bundle, check)
+compose.yaml   노트북 개발 환경
 ```
+
+## 노트북에서 돌리기
+
+[uv](https://docs.astral.sh/uv/)와 Docker가 필요하다. Python 3.12는 uv가 받는다.
+
+```
+uv sync
+uv run python scripts/init_env.py                          # .env 만들기(비밀번호는 무작위). 처음 한 번
+docker compose up -d --wait                                # PostgreSQL 16, Neo4j 5.26.35, AWS 대용 서버
+uv run --env-file .env python scripts/local_aws.py         # 버킷과 서명 키. 대용 서버를 다시 켤 때마다
+uv run --env-file .env python -m common.cli check          # 연결 확인
+```
+
+- 배치 이미지로 확인: `docker compose run --rm --build batch check`
+- 검사: `uv run ruff check`, `uv run ruff format --check`, `uv run pytest`. PR에서도 같은 검사가 돈다.
+- AWS 대용 서버(moto)는 S3, KMS, Secrets Manager를 흉내 낸다. `.env`의 `AWS_ENDPOINT_URL` 때문에 진짜 AWS로 가지 않는다.
+- `venfit-deploy`의 노트북용 Neo4j와 같은 포트(7474, 7687)를 쓴다. 둘 중 하나만 켠다.
+- 비밀번호를 바꾸려면 `docker compose down -v`로 데이터까지 지우고 `.env`를 다시 만든다.
+- 환경 변수 이름은 venfit-infra-central `batch.tf`와 같다. 한쪽을 바꾸면 `common/config.py`와 `.env.example`도 함께 바꾼다.
 
 ## 어떻게 돌아가나
 
@@ -42,13 +65,13 @@ EventBridge Scheduler (매일 03:00 KST)
 사내 벤핏 미러링 작업 → 배포 API (고객사 키) → S3 서명 URL → 묶음 다운로드 → 사내 DB에 반영
 ```
 
-- 이 레포의 CI가 이미지를 빌드해 ECR에 올리고, 배포 API 코드를 Lambda에 올린다.
+- 이 레포의 CI가 이미지를 빌드해 ECR에 올리고, 배포 API 코드를 Lambda에 올린다. (예정: 이 레포가 쓸 AWS 배포 역할이 아직 없다)
 - 자원(ECR, Fargate 작업 정의, Lambda 함수, 스케줄, RDS, S3)은 venfit-infra-central이 만든다.
 - 테이블 변경은 같은 이미지의 `migrate` 명령을 Fargate 작업으로 한 번 실행해 적용한다.
 
 ## 데이터 원칙
 
-- **중앙에서는 LLM을 쓰지 않는다.** 사전·규칙으로만 추출한다. 같은 품목 판정, 견적, 협상처럼 LLM이 필요한 일은 고객사 안에서 한다.
+- **중앙 LLM은 공개 부품 스펙에만 쓴다.** 스펙 분해, 스펙 종류별 스키마 생성, 정의 임베딩에 Bedrock을 쓴다. 하루 호출 상한(`SPEC_LLM_DAILY_CALL_LIMIT`)은 앱이 지킨다. 같은 품목 판정, 견적, 협상은 고객사 안에서 한다.
 - **고객사 정보는 중앙으로 오지 않는다.** 요청 문장, 견적, 단가, 거래 이력은 받지 않는다.
 - **개인정보를 배포하지 않는다.** 대표자 이름, 전화번호, 이메일은 묶음에 넣지 않는다.
 - **재배포 조건을 지킨다.** 출처별 이용 조건상 재배포가 허용된 데이터만 묶음에 넣는다. 홈페이지 원문은 배포하지 않고 뽑은 사실과 출처 링크만 넣는다.

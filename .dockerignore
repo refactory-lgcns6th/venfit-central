@@ -1,0 +1,10 @@
+# 이미지에 넣을 것만 연다(.env가 실수로 들어가지 않게)
+*
+!pyproject.toml
+!uv.lock
+!common
+!collector
+!glossary
+!bundle
+!migrations
+**/__pycache__
