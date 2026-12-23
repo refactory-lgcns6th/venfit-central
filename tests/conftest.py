@@ -1,4 +1,12 @@
+import os
+import uuid
+from collections.abc import Iterator
+from dataclasses import replace
+
 import pytest
+
+from common.clients import connect_db
+from common.config import DbSettings, load_settings
 
 
 @pytest.fixture
@@ -27,3 +35,18 @@ def env() -> dict[str, str]:
         "SPEC_LLM_DAILY_CALL_LIMIT": "500",
         "PUBLIC_API_KEYS": '{"data_go_kr":"api-key"}',
     }
+
+
+@pytest.fixture
+def database() -> Iterator[DbSettings]:
+    """docker compose의 PostgreSQL에 시험용 DB를 만들고, 끝나면 지운다."""
+    server = load_settings(os.environ).db
+    # 시험이 진짜 DB로 가지 않게 한다
+    assert server is not None and server.host in {"127.0.0.1", "localhost"}
+    name = f"test_{uuid.uuid4().hex}"
+    with connect_db(server, autocommit=True) as conn:
+        conn.execute(f'create database "{name}"')
+        try:
+            yield replace(server, name=name)
+        finally:
+            conn.execute(f'drop database "{name}" with (force)')
