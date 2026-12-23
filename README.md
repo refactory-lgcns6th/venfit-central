@@ -6,7 +6,7 @@
 인프라(AWS 자원)는 이 레포가 아니라 [venfit-infra-central](https://github.com/refactory-lgcns6th/venfit-infra-central)에 있다.
 이 레포는 그 위에서 도는 **내용물**(코드, 이미지, 테이블)을 맡는다.
 
-> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드까지 있다(이 레포에서 AWS로 올리는 것은 아직). `daily`, `migrate`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
+> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드, 배포 워크플로까지 있다(AWS에는 아직 올리지 않았다). `daily`, `migrate`, `glossary`, `bundle` 명령은 자리만 있고 실행하면 실패로 끝난다.
 > 테이블, 수집, 용어집은 데이터 파이프라인과 메타데이터 명세가 확정된 뒤 만든다.
 
 ## 하는 일
@@ -65,9 +65,24 @@ EventBridge Scheduler (매일 03:00 KST)
 사내 벤핏 미러링 작업 → 배포 API (고객사 키) → S3 서명 URL → 묶음 다운로드 → 사내 DB에 반영
 ```
 
-- 이 레포의 CI가 이미지를 빌드해 ECR에 올리고, 배포 API 코드를 Lambda에 올린다. (예정: 이 레포가 쓸 AWS 배포 역할이 아직 없다)
+- 배치 이미지(ECR)와 배포 API 코드(Lambda)는 이 레포의 `deploy` 워크플로로 올린다. 아래 "AWS에 올리기".
 - 자원(ECR, Fargate 작업 정의, Lambda 함수, 스케줄, RDS, S3)은 venfit-infra-central이 만든다.
 - 테이블 변경은 같은 이미지의 `migrate` 명령을 Fargate 작업으로 한 번 실행해 적용한다.
+
+## AWS에 올리기
+
+병합만으로는 올라가지 않는다. Actions → **deploy** → **Run workflow**(`main`)에서 올릴 것을 고른다. PR과 같은 검사를 다시 통과해야 올라간다.
+
+| 고르는 것 | 하는 일 |
+|---|---|
+| `api` | `api/handler.py`를 배포 API 함수에 올린다. 바로 적용된다 |
+| `image` | 배치 이미지를 커밋 해시 태그로 ECR에 올린다. 배치에 쓰려면 venfit-infra-central에서 `collector_image_tag`를 그 태그로 바꾸는 PR을 올린다 |
+
+처음 한 번 준비할 것
+1. venfit-infra-central의 bootstrap과 본체를 적용한다(함수와 ECR 저장소가 있어야 한다).
+2. 이 레포 Settings → Secrets and variables → Actions에서 **Secret** `AWS_DEPLOY_ROLE_ARN`에 bootstrap 출력값 `app_deploy_role_arn`을 넣는다. 비밀번호는 아니지만 계정 번호가 들어 있고 이 레포의 로그가 공개라 Variable로 두지 않는다.
+
+되돌리기: 문제가 된 커밋을 되돌리는 PR을 `main`에 병합하고 다시 올린다.
 
 ## 데이터 원칙
 

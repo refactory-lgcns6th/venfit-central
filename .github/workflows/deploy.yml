@@ -1,0 +1,125 @@
+# AWS(중앙 운영 계정)에 올리기. main에서 사람이 Run workflow를 눌렀을 때만 돈다.
+# 역할은 venfit-infra-central bootstrap/app_deploy.tf가 만든다: 함수 코드 갱신과 이미지 올리기만 된다.
+# 작업에 environment를 적지 않는다. 적으면 OIDC sub가 바뀌어 AWS가 거부한다.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "올릴 것 (api: 배포 API 코드, image: 배치 이미지)"
+        type: choice
+        options: [api, image]
+        default: api
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
+  FUNCTION_NAME: venfit-central-distribution-api
+  REPOSITORY: venfit-central/collector
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: main인지, 역할이 있는지 확인
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::main에서만 올린다(지금: $GITHUB_REF)"; exit 1
+          fi
+          if [ -z "$ROLE" ]; then
+            echo "::error::레포 Secret AWS_DEPLOY_ROLE_ARN이 없다. README의 'AWS에 올리기'를 본다"; exit 1
+          fi
+
+  check:
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+
+  api:
+    needs: check
+    if: inputs.target == 'api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # AWS OIDC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Lambda에는 이 파일 하나만 올라간다. 테스트 환경에만 있는 패키지를 쓰면 여기서 걸린다
+      - name: Lambda 이미지에서 불러오기 확인
+        run: >
+          docker run --rm --entrypoint python -v "$PWD/api:/var/task:ro" -w /var/task
+          -e BUNDLE_BUCKET=check -e CUSTOMER_KEYS_SECRET=check -e AWS_DEFAULT_REGION="$AWS_REGION"
+          public.ecr.aws/lambda/python:3.12 -c "import handler; assert callable(handler.handler)"
+      - name: 압축
+        run: zip -j -X function.zip api/handler.py
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      # 함수 응답에는 환경 변수가 들어 있어 필요한 값만 꺼낸다(공개 로그)
+      - name: 함수 코드 갱신
+        run: |
+          expected=$(openssl dgst -sha256 -binary function.zip | base64)
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" \
+            --zip-file fileb://function.zip --query CodeSha256 --output text
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+          actual=$(aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query CodeSha256 --output text)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::올린 코드와 함수의 코드가 다르다"; exit 1
+          fi
+          echo "배포 API 코드를 \`$GITHUB_SHA\`로 바꿨다." >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    needs: check
+    if: inputs.target == 'image'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # AWS OIDC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 출처 증명을 붙이면 ECR에 이미지가 더 생겨 "최근 10개" 보관 개수를 먼저 채운다
+      - name: 이미지 빌드
+        run: docker build --platform linux/amd64 --provenance=false -t collector .
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        id: aws
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      # 태그는 커밋 해시다. 저장소가 태그 덮어쓰기를 막으므로 이미 있으면 건너뛴다
+      - name: ECR에 올리기
+        env:
+          REGISTRY: ${{ steps.aws.outputs.aws-account-id }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com
+        run: |
+          found=$(aws ecr batch-get-image --repository-name "$REPOSITORY" \
+            --image-ids imageTag="$GITHUB_SHA" --query 'length(images)' --output text)
+          if [ "$found" = "0" ]; then
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+            docker tag collector "$REGISTRY/$REPOSITORY:$GITHUB_SHA"
+            docker push "$REGISTRY/$REPOSITORY:$GITHUB_SHA"
+          else
+            echo "이미 올린 이미지라 건너뛴다"
+          fi
+          {
+            echo "이미지 태그: \`$GITHUB_SHA\`"
+            echo
+            echo "배치에 쓰려면 venfit-infra-central에서 \`collector_image_tag\`를 이 값으로 바꾸는 PR을 올린다."
+          } >> "$GITHUB_STEP_SUMMARY"
