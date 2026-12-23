@@ -23,12 +23,12 @@
 ## 폴더 구성
 
 ```
-common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 로그, 재시도, 명령(cli)
+common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 마이그레이션 실행, LLM 호출 틀, 로그, 재시도, 명령(cli)
 collector/     수집 공통 부품(가져오기, 원문 저장, 사업자번호 확인). (예정) 출처별 수집, 국세청 확인, 규칙 추출
 glossary/      (예정) 품목 용어집 생성 도구
 bundle/        Parquet 배포 묶음 만들기 + 서명. 내보낼 테이블은 tables.toml. (예정) 변경분
 api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
-migrations/    (예정) 중앙 DB 테이블 SQL (V1__..., V2__...)
+migrations/    중앙 DB 테이블 SQL (V1__..., V2__...). 지금은 LLM 호출 기록만 있다
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
 scripts/       노트북 개발 환경 준비
 Dockerfile     수집 배치 이미지 (명령: daily, migrate, glossary, bundle, check)
