@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # deploy.yml이 올리기 전에 같은 검사를 돌린다
 
 permissions:
   contents: read
