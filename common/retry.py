@@ -16,7 +16,10 @@ def retry[T](
     base_delay: float = 1.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> T:
-    """`on` 예외일 때만 간격을 두 배씩 늘려 다시 부른다. 마지막 실패는 그대로 올린다."""
+    """`on` 예외일 때만 간격을 두 배씩 늘려 다시 부른다. 마지막 실패는 그대로 올린다.
+
+    예외에 retry_after(초)가 있으면 적어도 그만큼 기다린다.
+    """
     if attempts < 1:
         raise ValueError("attempts는 1 이상이어야 한다")
     for attempt in range(1, attempts):
@@ -24,6 +27,7 @@ def retry[T](
             return call()
         except on as error:
             delay = base_delay * 2 ** (attempt - 1) * random.uniform(0.5, 1.0)
+            delay = max(delay, getattr(error, "retry_after", 0.0))
             log.warning(
                 "다시 시도한다",
                 extra={"attempt": attempt, "error": type(error).__name__, "delay": round(delay, 2)},

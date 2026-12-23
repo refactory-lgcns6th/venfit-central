@@ -32,3 +32,6 @@ def setup_logging() -> None:
     # Neo4j 드라이버는 연결 실패를 스스로도 적는다. 우리 로그와 겹치지 않게 한다
     logging.getLogger("neo4j").setLevel(logging.ERROR)
     logging.getLogger("botocore").setLevel(logging.WARNING)
+    # httpx는 INFO로 주소 전체를 적는다. 공공 API 키가 주소에 들어 있다
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)

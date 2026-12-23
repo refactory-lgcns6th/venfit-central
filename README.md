@@ -24,7 +24,7 @@
 
 ```
 common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 로그, 재시도, 명령(cli)
-collector/     (예정) 공공 API·파일·홈페이지 수집, 사업자번호·국세청 확인, 규칙 추출
+collector/     수집 공통 부품(가져오기, 원문 저장, 사업자번호 확인). (예정) 출처별 수집, 국세청 확인, 규칙 추출
 glossary/      (예정) 품목 용어집 생성 도구
 bundle/        (예정) Parquet 배포 묶음 만들기 + 서명
 api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
