@@ -65,14 +65,14 @@ def connect_neo4j(settings: Neo4jSettings) -> neo4j.Driver:
     return driver
 
 
-def aws_client(settings: Settings, service: str):
+def aws_client(settings: Settings, service: str, *, max_retries: int = 5, read_timeout: float = 60):
     """노트북에서는 AWS_ENDPOINT_URL을 boto3가 읽어 대용 서버로 간다."""
     return boto3.client(
         service,
         region_name=settings.region,
         config=Config(
             connect_timeout=10,
-            read_timeout=60,
-            retries={"mode": "standard", "max_attempts": 5},
+            read_timeout=read_timeout,
+            retries={"mode": "standard", "max_attempts": max_retries},
         ),
     )
