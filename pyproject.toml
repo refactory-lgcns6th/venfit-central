@@ -12,6 +12,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "moto[s3,secretsmanager]>=5.2.7,<6",
     "pytest>=9.2.0,<10",
     "ruff>=0.17.8,<0.18",
 ]
