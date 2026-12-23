@@ -6,13 +6,15 @@ description = "벤핏 중앙 서버 앱: 수집 배치, 용어집, 배포 묶음
 requires-python = "==3.12.*"
 dependencies = [
     "boto3>=1.45.7,<2",
-    "httpx>=0.29.0",
+    "httpx>=0.29.0,<0.30",
     "neo4j>=6.4.1,<7",
     "psycopg[binary]>=3.3.10,<4",
+    "pyarrow>=27.0.0,<28",
 ]
 
 [dependency-groups]
 dev = [
+    "cryptography>=51.0.1,<52",
     "moto[s3,secretsmanager]>=5.2.7,<6",
     "pytest>=9.2.0,<10",
     "ruff>=0.17.8,<0.18",

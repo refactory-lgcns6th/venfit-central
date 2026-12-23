@@ -11,7 +11,7 @@ def run(monkeypatch, capsys, env, command):
     return code, [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
-@pytest.mark.parametrize("command", ["daily", "glossary", "bundle"])
+@pytest.mark.parametrize("command", ["daily", "glossary"])
 def test_unimplemented_command_fails(monkeypatch, capsys, env, command):
     code, logs = run(monkeypatch, capsys, env, command)
     assert code == 1

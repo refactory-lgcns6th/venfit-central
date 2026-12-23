@@ -6,6 +6,7 @@ import os
 import sys
 from collections.abc import Callable, Sequence
 
+from bundle import run as bundle
 from common import check, migrate
 from common.config import ConfigError, Settings, load_settings
 from common.logs import setup_logging
@@ -24,7 +25,7 @@ COMMANDS: dict[str, tuple[str, Callable[[Settings], bool]]] = {
     "daily": ("매일 도는 전체 배치(수집, 용어집, 묶음)", _not_implemented),
     "migrate": ("중앙 DB 테이블 변경 적용", migrate.run),
     "glossary": ("품목 용어집 생성", _not_implemented),
-    "bundle": ("배포 묶음 만들기와 서명", _not_implemented),
+    "bundle": ("배포 묶음 만들기와 서명", bundle.run),
     "check": ("DB, Neo4j, S3 연결 확인", check.run),
 }
 

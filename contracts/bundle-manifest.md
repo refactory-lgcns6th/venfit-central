@@ -37,7 +37,7 @@
   "mirror_schema": "v3",
   "files": [
     {
-      "key": "bundles/000123/<테이블>.parquet",
+      "key": "deltas/000123/<테이블>.parquet",
       "table": "<테이블>",
       "kind": "upsert",
       "rows": 1520,
@@ -45,7 +45,7 @@
       "sha256": "<파일 SHA-256, 소문자 16진수 64자>"
     },
     {
-      "key": "bundles/000123/<테이블>.tombstone.parquet",
+      "key": "deltas/000123/<테이블>.tombstone.parquet",
       "table": "<테이블>",
       "kind": "delete",
       "rows": 12,
@@ -64,7 +64,7 @@
 | `type` | `snapshot`(전체) 또는 `delta`(변경분) | 새로 제안. CENTRAL README "스냅샷 + 변경분 + 폐기 통지" |
 | `created_at` | 만든 시각, ISO 8601 UTC | 기존 필드 |
 | `mirror_schema` | 사내 미러 테이블 구조 버전. 메타데이터 DB v3 기준이면 `v3` | 새로 제안 |
-| `files[].key` | S3 `bundle` 버킷 안 키 | 기존 필드 |
+| `files[].key` | S3 `bundle` 버킷 안 키. 변경분은 `deltas/<번호>/`, 스냅샷은 `snapshots/<번호>/` | 기존 필드. `deltas/`만 90일 뒤 지워진다(venfit-infra-central `s3.tf`) |
 | `files[].table` | 반영할 미러 테이블 이름 | 새로 제안. 이름은 메타데이터 DB v3에서 정한다 |
 | `files[].kind` | `upsert`(넣거나 바꿈) 또는 `delete`(폐기 통지) | 새로 제안 |
 | `files[].rows`, `bytes` | 행 수, 파일 크기 | 새로 제안. 받은 뒤 확인용 |
@@ -98,5 +98,6 @@
   - (가) `GET /manifest` 응답에 manifest의 `files[].key`마다 서명 URL을 함께 준다. API가 manifest를 읽어야 하므로 Lambda에 `bundle` 버킷 읽기가 필요하다.
   - (나) `GET /files?key=...`를 더하고, manifest에 있는 키만 허락한다.
 - 미러 테이블 이름과 열(메타데이터 DB v3 중앙 14개 테이블 중 무엇을 배포하는지)
-- 스냅샷을 얼마나 자주 만들지, 변경분을 몇 개까지 보관할지(`bundle` 버킷은 90일 뒤 삭제)
+- 스냅샷을 얼마나 자주 만들지, 변경분을 몇 개까지 보관할지(`deltas/`는 90일 뒤 삭제, `snapshots/`는 삭제 규칙이 없어 정해야 한다)
 - 용어집 버전을 manifest에 따로 적을지
+- 그래프 파일(`graph/`, `schema/`)을 `files`에 어떻게 적을지(`table`, `kind`가 맞지 않는다)

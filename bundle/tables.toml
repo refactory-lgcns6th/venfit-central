@@ -1,0 +1,14 @@
+# 배포 묶음에 넣을 테이블. 메타데이터 명세와 미러 테이블이 확정되면 채운다.
+# 여기 적은 열만 나간다. 개인정보(대표자 이름, 전화번호, 이메일)와 재배포가 허용되지 않은 열은 적지 않는다.
+#
+# 열 종류: string, int64, float64, bool, date, timestamp
+#
+# [[tables]]
+# name = "suppliers"
+# key = ["business_no"]        # 행을 구분하는 열(기본 키)
+# [tables.columns]
+# business_no = "string"
+# updated_at = "timestamp"
+
+mirror_schema = "v3"
+tables = []
