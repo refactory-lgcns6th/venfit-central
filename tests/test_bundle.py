@@ -43,8 +43,9 @@ def tables(tmp_path, text=TABLES):
     return load_tables(path)
 
 
-def test_repository_tables_file_is_valid():
-    load_tables()
+def test_repository_tables_file_has_all_tables():
+    loaded = load_tables()
+    assert (len(loaded), sum(len(t.schema) for t in loaded)) == (18, 98)
 
 
 @pytest.mark.parametrize(
@@ -131,11 +132,12 @@ def target(database, tmp_path):
     with connect_db(database, autocommit=True) as conn:
         conn.execute(
             """
-            create table suppliers (
+            create schema c02_wire;
+            create table c02_wire.suppliers (
                 business_no text, workers int, opened date, updated_at timestamptz, ceo_name text
             );
-            create table items (id int);
-            insert into suppliers values
+            create table c02_wire.items (id int);
+            insert into c02_wire.suppliers values
                 ('2', null, '2020-02-01', '2026-12-23 09:00+09', '홍길동'),
                 ('1', 30, null, null, '홍길동');
             """
@@ -252,15 +254,15 @@ def test_failure_keeps_previous_manifest(target):
     publish_vendor(conn, s3, kms, **options)
     before = read(s3, options["bucket"], "manifest.json")
 
-    conn.execute("insert into suppliers values (null)")
+    conn.execute("insert into c02_wire.suppliers values (null)")
     with pytest.raises(BundleError, match="suppliers"):
         publish_vendor(conn, s3, kms, **options)
-    conn.execute("delete from suppliers")
+    conn.execute("delete from c02_wire.suppliers")
     with pytest.raises(BundleError, match="비어"):
         publish_vendor(conn, s3, kms, **options)
     assert read(s3, options["bucket"], "manifest.json") == before
 
-    conn.execute("insert into suppliers values ('3')")
+    conn.execute("insert into c02_wire.suppliers values ('3')")
     assert publish_vendor(conn, s3, kms, **options) == 2
 
 
@@ -268,7 +270,7 @@ def test_failure_keeps_previous_manifest(target):
 def test_large_table_is_read_in_batches(target, monkeypatch):
     conn, s3, kms, options = target
     monkeypatch.setattr(bundle, "ROWS_PER_BATCH", 7)
-    conn.execute("insert into items select generate_series(1, 50)")
+    conn.execute("insert into c02_wire.items select generate_series(1, 50)")
     publish_vendor(conn, s3, kms, **options)
     files = open_tar(read(s3, options["bucket"], "vendor/full-v1.tar"))
     assert files["items.parquet"]["id"].to_pylist() == list(range(1, 51))

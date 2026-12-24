@@ -1,13 +1,194 @@
-# 업체 정보 묶음(vendor/full-vN.tar)에 넣을 테이블. 메타데이터 명세와 미러 테이블이 확정되면 채운다.
+# 업체 정보 묶음(vendor/full-vN.tar)에 넣을 표. 중앙 DB의 c02_wire 뷰 18개, 98열이다.
 # 여기 적은 열만 나간다. 개인정보(대표자 이름, 전화번호, 이메일)와 재배포가 허용되지 않은 열은 적지 않는다.
+# 뷰를 바꾸면 이 파일과 contracts/bundle-manifest.md도 함께 바꾼다.
 #
 # 열 종류: string, int64, float64, bool, date, timestamp
-#
-# [[tables]]
-# name = "suppliers"
-# key = ["business_no"]        # 행을 구분하는 열(기본 키)
-# [tables.columns]
-# business_no = "string"
-# updated_at = "timestamp"
+# jsonb, uuid, numeric은 뷰가 글자로 바꿔 주므로 string이다.
 
-tables = []
+[[tables]]
+name = "source"
+key = ["source_id"]
+[tables.columns]
+source_id = "int64"
+source_name = "string"
+
+[[tables]]
+name = "listing"
+key = ["listing_id"]
+[tables.columns]
+listing_id = "int64"
+source_id = "int64"
+source_listing_key = "string"
+listing_url = "string"
+category_paths = "string"
+
+[[tables]]
+name = "product"
+key = ["product_id"]
+[tables.columns]
+product_id = "int64"
+
+[[tables]]
+name = "listing_item"
+key = ["listing_item_id"]
+[tables.columns]
+listing_item_id = "int64"
+listing_id = "int64"
+product_id = "int64"
+raw_item_name = "string"
+raw_model_name = "string"
+raw_configuration = "string"
+
+[[tables]]
+name = "evidence"
+key = ["evidence_id"]
+[tables.columns]
+evidence_id = "int64"
+source_id = "int64"
+source_url = "string"
+captured_at = "timestamp"
+locator = "string"
+listing_item_id = "int64"
+
+[[tables]]
+name = "graph_schema_version"
+key = ["graph_schema_version_id"]
+[tables.columns]
+graph_schema_version_id = "int64"
+version_tag = "string"
+
+[[tables]]
+name = "product_spec"
+key = ["product_spec_id"]
+[tables.columns]
+product_spec_id = "int64"
+listing_item_id = "int64"
+graph_schema_version_id = "int64"
+spec_name = "string"
+raw_value = "string"
+spec_type = "string"
+spec_data = "string"
+evidence_id = "int64"
+
+[[tables]]
+name = "expression"
+key = ["term_id"]
+[tables.columns]
+term_id = "string"
+source_id = "int64"
+expression_type = "string"
+raw_text = "string"
+context = "string"
+definition = "string"
+
+[[tables]]
+name = "vendor"
+key = ["vendor_id"]
+[tables.columns]
+vendor_id = "int64"
+vendor_name = "string"
+evidence_id = "int64"
+
+[[tables]]
+name = "business_registration"
+key = ["registration_no"]
+[tables.columns]
+registration_no = "string"
+vendor_id = "int64"
+evidence_id = "int64"
+
+[[tables]]
+name = "business_status"
+key = ["business_status_id"]
+[tables.columns]
+business_status_id = "int64"
+evidence_id = "int64"
+registration_no = "string"
+status_name = "string"
+checked_at = "timestamp"
+
+[[tables]]
+name = "source_vendor"
+key = ["source_vendor_id"]
+[tables.columns]
+source_vendor_id = "int64"
+source_id = "int64"
+vendor_id = "int64"
+raw_vendor_name = "string"
+
+[[tables]]
+name = "site"
+key = ["site_id"]
+[tables.columns]
+site_id = "int64"
+vendor_id = "int64"
+address = "string"
+is_head_office = "bool"
+evidence_id = "int64"
+
+[[tables]]
+name = "supply_relation"
+key = ["supply_relation_id"]
+[tables.columns]
+supply_relation_id = "int64"
+evidence_id = "int64"
+source_id = "int64"
+listing_id = "int64"
+listing_item_id = "int64"
+source_vendor_id = "int64"
+role_code = "string"
+vendor_id = "int64"
+site_id = "int64"
+
+[[tables]]
+name = "site_capability"
+key = ["site_capability_id"]
+[tables.columns]
+site_capability_id = "int64"
+evidence_id = "int64"
+site_id = "int64"
+process_name = "string"
+processable_material = "string"
+equipment_type = "string"
+equipment_spec = "string"
+inspection_equipment = "string"
+
+[[tables]]
+name = "certification"
+key = ["certification_id"]
+[tables.columns]
+certification_id = "int64"
+evidence_id = "int64"
+vendor_id = "int64"
+certification_type = "string"
+certification_name = "string"
+certificate_no = "string"
+site_id = "int64"
+listing_item_id = "int64"
+product_id = "int64"
+
+[[tables]]
+name = "financial_record"
+key = ["financial_record_id"]
+[tables.columns]
+financial_record_id = "int64"
+evidence_id = "int64"
+vendor_id = "int64"
+period_start = "date"
+period_end = "date"
+amount_unit = "string"
+revenue = "string"
+operating_profit = "string"
+total_assets = "string"
+total_liabilities = "string"
+total_equity = "string"
+
+[[tables]]
+name = "supply_summary"
+key = ["summary_id"]
+[tables.columns]
+summary_id = "string"
+business_no = "string"
+item_name = "string"
+spec = "string"
+evidence = "string"

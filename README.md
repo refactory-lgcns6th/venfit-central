@@ -6,8 +6,8 @@
 인프라(AWS 자원)는 이 레포가 아니라 [venfit-infra-central](https://github.com/refactory-lgcns6th/venfit-infra-central)에 있다.
 이 레포는 그 위에서 도는 **내용물**(코드, 이미지, 테이블)을 맡는다.
 
-> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드, 배포 워크플로까지 있다(AWS에는 아직 올리지 않았다). `migrate`는 동작하고, `bundle`은 `bundle/tables.toml`을 채우면 업체 정보 전체 묶음을 만든다. `daily` 명령은 자리만 있고 실행하면 실패로 끝난다.
-> 테이블, 수집, 품목 표현과 정의 임베딩은 데이터 파이프라인과 메타데이터 명세가 확정된 뒤 만든다.
+> 상태: 레포 뼈대, 노트북 개발 환경, 공통 부품, 배포 API 코드, 배포 워크플로까지 있다(AWS에는 아직 올리지 않았다). `migrate`는 중앙 DB v5.6까지 적용하고, `bundle`은 배포 표 18개로 업체 정보 전체 묶음을 만든다. 배포할 데이터를 준비 표에 채우는 배치는 아직 없다. `daily` 명령은 자리만 있고 실행하면 실패로 끝난다.
+> 수집, 신호 판정, 품목 표현과 정의 임베딩은 데이터 파이프라인 규칙을 정한 뒤 만든다.
 
 ## 하는 일
 
@@ -18,16 +18,16 @@
 | 품목 표현과 정의 임베딩 | 품목을 부르는 여러 표현을 모으고, 정의를 임베딩으로 만든다 |
 | 배포 묶음 | 데이터셋(업체 정보, 그래프, 임베딩)마다 전체와 변경분 파일을 만들고, 목록 하나에 적어 서명 |
 | 배포 API | 고객사 키를 확인하고 짧게 유효한 다운로드 주소(S3 서명 URL)를 준다. 고객사가 동의한 입고 신호와 동의·철회를 받는다 |
-| 중앙 DB | 메타데이터 DB v3의 중앙 14개 테이블 스키마(마이그레이션) |
+| 중앙 DB | 중앙 DB v5.6 스키마(마이그레이션). 원장 `venfit`, 배포 준비 표 `c02_stage`, 배포용 뷰 `c02_wire` |
 
 ## 폴더 구성
 
 ```
 common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 마이그레이션 실행, LLM 호출 틀, 로그, 재시도, 명령(cli)
 collector/     수집 공통 부품(가져오기, 원문 저장, 사업자번호 확인). (예정) 출처별 수집, 국세청 확인, 규칙 추출
-bundle/        배포 묶음 만들기 + 서명. 내보낼 업체 정보 테이블은 tables.toml. (예정) 변경분, 그래프, 임베딩
+bundle/        배포 묶음 만들기 + 서명. 내보낼 표 18개는 tables.toml. (예정) 변경분, 그래프, 임베딩
 api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
-migrations/    중앙 DB 테이블 SQL (V1__..., V2__...). 지금은 LLM 호출 기록만 있다
+migrations/    중앙 DB 테이블 SQL (V1__..., V2__...). V1은 LLM 호출 기록, V2는 중앙 DB v5.6
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
 scripts/       노트북 개발 환경 준비
 Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, check)
@@ -59,7 +59,7 @@ uv run --env-file .env python -m common.cli check          # 연결 확인
 ```
 EventBridge Scheduler (매일 03:00 KST)
   → ECS Fargate: collector → 품목 표현과 정의 임베딩 → bundle
-      → 중앙 PostgreSQL (14개 테이블)
+      → 중앙 PostgreSQL (중앙 DB v5.6)
       → S3 raw (원문), S3 bundle (배포 묶음)
 
 사내 벤핏 미러링 작업 → 배포 API (고객사 키) → S3 서명 URL → 묶음 다운로드 → 사내 DB에 반영
