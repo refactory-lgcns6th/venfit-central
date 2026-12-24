@@ -13,7 +13,7 @@ import logging
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+import uuid
 
 import boto3
 from botocore.config import Config
@@ -29,9 +29,7 @@ s3 = boto3.client(
     "s3",
     region_name=_REGION,
     endpoint_url=f"https://s3.{_REGION}.amazonaws.com",
-    config=Config(
-        signature_version="s3v4", max_pool_connections=32, s3={"addressing_style": "virtual"}
-    ),
+    config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
 )
 sm = boto3.client("secretsmanager")
 BUCKET = os.environ["BUNDLE_BUCKET"]
@@ -39,7 +37,7 @@ TTL = int(os.environ.get("URL_TTL_SECONDS", "300"))
 SIGNALS_PREFIX = os.environ.get("SIGNALS_PREFIX", "signals/")
 
 SIGNAL_FIELDS = {"business_no", "item_concept", "spec", "evidence", "base_month"}
-SPEC_FIELDS = {"axis", "value"}
+SPEC_FIELDS = {"axis", "value"}  # unit은 있어도 되고 없어도 된다
 EVIDENCE_TYPES = {"goods_received"}  # 입고 완료
 # 하나라도 있으면 요청 전체를 거부한다(고객사 거래 정보는 중앙으로 올리지 않는다)
 FORBIDDEN_FIELDS = {
@@ -63,6 +61,7 @@ KEYS_TTL_SECONDS = 300  # 고객사 키를 지우면(동의 철회) 이 시간 �
 
 _keys = None
 _keys_loaded_at = 0.0
+_ref_key = None
 
 
 def _customer_keys():
@@ -75,6 +74,16 @@ def _customer_keys():
         _keys = json.loads(raw)
         _keys_loaded_at = time.monotonic()
     return _keys
+
+
+def _customer_ref(cid):
+    """고객사 ID 대신 S3에 남기는 가명. 키를 바꾸면 같은 고객사가 둘로 세어지므로 바꾸지 않는다."""
+    global _ref_key
+    if _ref_key is None:
+        # 값이 아직 없으면 오류로 멈춘다. 빈 키로 가명을 만들지 않는다
+        secret = sm.get_secret_value(SecretId=os.environ["CUSTOMER_REF_HMAC_SECRET"])
+        _ref_key = secret["SecretString"].encode("utf-8")
+    return hmac.new(_ref_key, cid.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _resp(code, body):
@@ -94,11 +103,45 @@ def _authorized_customer(headers):
     return cid
 
 
+def _read_manifest():
+    """S3의 manifest.json. 아직 없으면 None."""
+    try:
+        body = s3.get_object(Bucket=BUCKET, Key="manifest.json")["Body"].read()
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code")
+        # 역할에 버킷 목록 권한이 없어, 없는 파일도 S3가 AccessDenied로 답한다
+        if code not in {"NoSuchKey", "AccessDenied"}:
+            raise
+        log.warning(json.dumps({"manifest": code}))
+        return None
+    return json.loads(body)
+
+
 def _get_manifest():
+    manifest = _read_manifest()
+    if manifest is None:
+        return _resp(404, {"error": "no bundle"})
+    return _resp(200, {"payload": manifest["payload"], "signature": manifest["signature"]})
+
+
+def _listed_keys(manifest):
+    """목록에 적힌 파일 키. 형식은 contracts/bundle-manifest.md."""
+    payload = json.loads(base64.b64decode(manifest["payload"]))
+    entries = list(payload["schemas"])
+    for dataset in payload["datasets"].values():
+        entries += [dataset["full"], *dataset["deltas"]]
+    return {entry["key"] for entry in entries}
+
+
+def _get_file(event):
+    key = (event.get("queryStringParameters") or {}).get("key")
+    manifest = _read_manifest() if key else None
+    if manifest is None or key not in _listed_keys(manifest):
+        return _resp(403, {"error": "forbidden"})
     url = s3.generate_presigned_url(
-        "get_object", Params={"Bucket": BUCKET, "Key": "manifest.json"}, ExpiresIn=TTL
+        "get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=TTL
     )
-    return _resp(200, {"manifest_url": url, "expires_in": TTL})
+    return _resp(200, {"file_url": url, "expires_in": TTL})
 
 
 def _forbidden_keys(value):
@@ -124,8 +167,29 @@ def _text(value):
     return True
 
 
+def _clean_spec(spec):
+    """[{axis, value, unit?}]를 다듬는다. 틀리면 None. 규격이 없으면 빈 목록이다."""
+    if not isinstance(spec, list):
+        return None
+    clean = []
+    for item in spec:
+        if not isinstance(item, dict) or set(item) - {"unit"} != SPEC_FIELDS:
+            return None
+        unit = item.get("unit")
+        if not all(_text(item[k]) for k in SPEC_FIELDS) or not (unit is None or _text(unit)):
+            return None
+        clean.append(
+            {
+                "axis": item["axis"].strip(),
+                "value": item["value"].strip(),
+                "unit": None if unit is None else unit.strip(),
+            }
+        )
+    return clean
+
+
 def _validate_signals(payload, now):
-    """다섯 필드(와 신호 ID)만 남았는지 확인한다. 문제가 있으면 (None, 이유)를 돌려준다."""
+    """다섯 필드만 남았는지 확인한다. 문제가 있으면 (None, 이유)를 돌려준다."""
     forbidden = _forbidden_keys(payload)
     if forbidden:
         return None, f"금지 필드가 있어 전체를 거부한다: {', '.join(sorted(forbidden))}"
@@ -137,23 +201,19 @@ def _validate_signals(payload, now):
     this_month = f"{now.astimezone(KST):%Y-%m}"
     clean = []
     for i, s in enumerate(signals):
-        if not isinstance(s, dict) or set(s) - {"signal_id"} != SIGNAL_FIELDS:
+        if not isinstance(s, dict) or set(s) != SIGNAL_FIELDS:
             return (
                 None,
-                f"signals[{i}]: 필드는 {', '.join(sorted(SIGNAL_FIELDS))} 다섯 개와 signal_id만 쓴다",
+                f"signals[{i}]: 필드는 {', '.join(sorted(SIGNAL_FIELDS))} 다섯 개만 쓴다",
             )
         bno = s["business_no"]
         if not isinstance(bno, str) or not BUSINESS_NO.fullmatch(bno.replace("-", "")):
             return None, f"signals[{i}].business_no: 사업자번호 10자리여야 한다"
         if not _text(s["item_concept"]):
             return None, f"signals[{i}].item_concept: 1~{MAX_TEXT_LEN}자 문자열이어야 한다"
-        spec = s["spec"]
-        if (
-            not isinstance(spec, dict)
-            or set(spec) != SPEC_FIELDS
-            or not all(_text(spec[k]) for k in SPEC_FIELDS)
-        ):
-            return None, f"signals[{i}].spec: axis, value 두 문자열이어야 한다"
+        spec = _clean_spec(s["spec"])
+        if spec is None:
+            return None, f"signals[{i}].spec: [{{axis, value, unit?}}] 목록이어야 한다"
         if not isinstance(s["evidence"], str) or s["evidence"] not in EVIDENCE_TYPES:
             return (
                 None,
@@ -162,26 +222,16 @@ def _validate_signals(payload, now):
         month = s["base_month"]
         if not isinstance(month, str) or not BASE_MONTH.fullmatch(month) or month > this_month:
             return None, f"signals[{i}].base_month: YYYY-MM 형식, 이번 달까지여야 한다"
-        signal = {
-            "business_no": bno.replace("-", ""),
-            "item_concept": s["item_concept"].strip(),
-            "spec": {"axis": spec["axis"].strip(), "value": spec["value"].strip()},
-            "evidence": s["evidence"],
-            "base_month": month,
-        }
-        # 신호 ID는 내용의 해시여야 한다. 다르면 다른 신호가 같은 ID를 차지해 저장되지 않을 수 있다
-        sid = _signal_hash(signal)
-        if "signal_id" in s and s["signal_id"] != sid:
-            return None, f"signals[{i}].signal_id: 다섯 필드의 sha256(명세의 계산 방법)과 다르다"
-        clean.append({"signal_id": sid, **signal})
+        clean.append(
+            {
+                "business_no": bno.replace("-", ""),
+                "item_concept": s["item_concept"].strip(),
+                "spec": spec,
+                "evidence": s["evidence"],
+                "base_month": month,
+            }
+        )
     return clean, None
-
-
-def _signal_hash(signal):
-    """다듬은 다섯 필드를 키 순서대로 JSON(ensure_ascii=False)으로 적은 UTF-8의 sha256."""
-    return hashlib.sha256(
-        json.dumps(signal, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    ).hexdigest()
 
 
 def _post_signals(event, cid):
@@ -198,59 +248,19 @@ def _post_signals(event, cid):
     if signals is None:
         return _resp(400, {"error": "rejected", "reason": reason})
 
-    # 한 요청 안의 같은 신호는 하나로 줄인다
-    items = {x["signal_id"]: x for x in signals}
-    with ThreadPoolExecutor(16) as pool:
-        created = sum(pool.map(lambda x: _store_signal(cid, x, now), items.values()))
-    batch_hash = hashlib.sha256("".join(sorted(items)).encode()).hexdigest()
-    return _resp(
-        202,
-        {
-            "accepted": len(items),
-            "stored": created,
-            "duplicates": len(items) - created,
-            "id": batch_hash,
-        },
-    )
-
-
-def _put_once(key, body):
-    """없을 때만 쓴다(S3 조건부 쓰기). 이미 있으면 덮지 않고 False."""
-    for attempt in range(3):
-        try:
-            s3.put_object(
-                Bucket=BUCKET,
-                Key=key,
-                Body=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                ContentType="application/json",
-                IfNoneMatch="*",
-            )
-            return True
-        except ClientError as e:
-            code = e.response.get("Error", {}).get("Code")
-            if code == "PreconditionFailed":
-                return False
-            if (
-                code != "ConditionalRequestConflict" or attempt == 2
-            ):  # 같은 신호가 동시에 들어오면 다시 해 본다
-                raise
-
-
-def _store_signal(cid, signal, now):
-    """같은 신호 ID는 날짜가 달라도 한 번만 저장한다. 새로 저장했으면 True.
-
-    폴더에 날짜가 있어 객체 이름만으로는 다른 날 다시 온 것을 못 막는다. 그래서 표식(_ids)을 먼저 쓴다.
-    표식에는 처음 받은 날을 적어 둔다. 표식만 쓰고 멈춘 경우는 다시 보낼 때 그 날짜로 이어서 저장한다.
-    """
-    sid = signal["signal_id"]
-    marker = f"{SIGNALS_PREFIX}_ids/{cid}/{sid}"
+    # 요청마다 파일 하나. 다시 온 신호도 그대로 남기고, 중복은 수집 배치가 셀 때 없앤다.
+    # 고객사는 경로의 가명으로만 구분한다. 고객사 ID는 S3에 남기지 않는다
+    request_id = (event.get("requestContext") or {}).get("requestId") or uuid.uuid4().hex
     day = f"{now.astimezone(KST):%Y-%m-%d}"
-    if not _put_once(marker, {"day": day}):
-        day = json.loads(s3.get_object(Bucket=BUCKET, Key=marker)["Body"].read())["day"]
-    # 고객사는 객체 경로로만 구분한다. 본문에는 다섯 필드와 신호 ID, 받은 시각만 둔다
-    return _put_once(
-        f"{SIGNALS_PREFIX}{cid}/{day}/{sid}.json", {"received_at": now.isoformat(), **signal}
+    s3.put_object(
+        Bucket=BUCKET,
+        Key=f"{SIGNALS_PREFIX}{_customer_ref(cid)}/{day}/{request_id}.json",
+        Body=json.dumps(
+            {"received_at": now.isoformat(), "signals": signals}, ensure_ascii=False
+        ).encode("utf-8"),
+        ContentType="application/json",
     )
+    return _resp(202, {"received": len(signals)})
 
 
 def _route(event, method, path):
@@ -260,6 +270,8 @@ def _route(event, method, path):
         return None, _resp(401, {"error": "unauthorized"})
     if method == "GET" and path == "/manifest":
         return cid, _get_manifest()
+    if method == "GET" and path == "/files":
+        return cid, _get_file(event)
     if method == "POST" and path == "/signals":
         return cid, _post_signals(event, cid)
     return cid, _resp(404, {"error": "not found"})
