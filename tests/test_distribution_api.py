@@ -1,6 +1,7 @@
 import base64
 import datetime
 import hashlib
+import hmac
 import importlib
 import json
 import re
@@ -9,18 +10,51 @@ from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 BUCKET = "bundle"
 KEY = "customer-key"
+REF_KEY = "ref-key"
 CONTRACT = Path(__file__).resolve().parent.parent / "contracts" / "distribution-api.md"
 SIGNAL = {
     "business_no": "1234567890",
     "item_concept": "육각 볼트",
-    "spec": {"axis": "나사 지름", "value": "M8"},
+    "spec": [{"axis": "나사 지름", "value": "8", "unit": "mm"}],
     "evidence": "goods_received",
     "base_month": "2026-11",
 }
+
+
+PAYLOAD = {
+    "bundle_version": 3,
+    "created_at": "2027-01-11T18:00:00Z",
+    "schemas": [{"spec_type": "bolt", "key": "schema/bolt.json", "sha256": "0"}],
+    "datasets": {
+        "vendor": {
+            "full": {"version": 1, "key": "vendor/full-v1.tar", "sha256": "0"},
+            "deltas": [{"version": 2, "key": "vendor/delta-v2.tar", "sha256": "0"}],
+        },
+        "term_embedding": {
+            "model_id": "amazon.titan-embed-text-v2:0",
+            "dimension": 1024,
+            "full": {"version": 1, "key": "term_embedding/full-v1.parquet", "sha256": "0"},
+            "deltas": [],
+        },
+    },
+}
+MANIFEST = {
+    "payload": base64.b64encode(json.dumps(PAYLOAD).encode()).decode(),
+    "signature": {"alg": "ECDSA_SHA_256", "key_id": "arn", "value": "c2ln"},
+}
+
+
+def put_manifest():
+    boto3.client("s3").put_object(Bucket=BUCKET, Key="manifest.json", Body=json.dumps(MANIFEST))
+
+
+def customer_ref(customer):
+    return hmac.new(REF_KEY.encode(), customer.encode(), hashlib.sha256).hexdigest()
 
 
 @pytest.fixture
@@ -34,6 +68,7 @@ def api(monkeypatch):
         "AWS_DEFAULT_REGION": "ap-northeast-2",
         "BUNDLE_BUCKET": BUCKET,
         "CUSTOMER_KEYS_SECRET": "customer-keys",
+        "CUSTOMER_REF_HMAC_SECRET": "customer-ref-hmac",
     }.items():
         monkeypatch.setenv(name, value)
     with mock_aws():
@@ -44,6 +79,8 @@ def api(monkeypatch):
         boto3.client("secretsmanager").create_secret(
             Name="customer-keys", SecretString=json.dumps({"mock-a": key_hash, "mock-b": key_hash})
         )
+        boto3.client("secretsmanager").create_secret(Name="customer-ref-hmac", SecretString=REF_KEY)
+        put_manifest()
         from api import handler
 
         yield importlib.reload(handler)  # 클라이언트와 키 캐시를 시험마다 새로 만든다
@@ -68,7 +105,13 @@ def post(api, *signals, **kwargs):
 
 
 def stored_keys():
-    return [o["Key"] for o in boto3.client("s3").list_objects_v2(Bucket=BUCKET).get("Contents", [])]
+    """manifest.json을 뺀, API가 저장한 객체."""
+    objects = boto3.client("s3").list_objects_v2(Bucket=BUCKET).get("Contents", [])
+    return [o["Key"] for o in objects if o["Key"] != "manifest.json"]
+
+
+def read(key):
+    return json.loads(boto3.client("s3").get_object(Bucket=BUCKET, Key=key)["Body"].read())
 
 
 def set_now(monkeypatch, api, *utc):
@@ -98,18 +141,75 @@ def test_removed_key_stops_working_after_cache_expires(api, monkeypatch):
     assert call(api, "GET", "/manifest")[0] == 401
 
 
-def test_manifest_url_uses_regional_endpoint(api):
-    status, body = call(api, "GET", "/manifest")
-    url = urlsplit(body["manifest_url"])
+def test_manifest_is_returned_as_signed(api):
+    assert call(api, "GET", "/manifest") == (200, MANIFEST)
+
+
+@pytest.mark.parametrize("code", ["NoSuchKey", "AccessDenied"])
+def test_no_bundle_yet(api, monkeypatch, code):
+    # 역할에 버킷 목록 권한이 없으면 없는 파일도 AccessDenied로 온다
+    def get_object(**_):
+        raise ClientError({"Error": {"Code": code}}, "GetObject")
+
+    monkeypatch.setattr(api.s3, "get_object", get_object)
+    assert call(api, "GET", "/manifest") == (404, {"error": "no bundle"})
+    assert get_file(api, "vendor/full-v1.tar")[0] == 403
+
+
+def test_other_s3_error_is_not_hidden(api, monkeypatch):
+    def get_object(**_):
+        raise ClientError({"Error": {"Code": "SlowDown"}}, "GetObject")
+
+    monkeypatch.setattr(api.s3, "get_object", get_object)
+    with pytest.raises(ClientError):
+        call(api, "GET", "/manifest")
+
+
+def get_file(api, key, **kwargs):
+    return call(api, "GET", "/files", queryStringParameters={"key": key}, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "schema/bolt.json",
+        "vendor/full-v1.tar",
+        "vendor/delta-v2.tar",
+        "term_embedding/full-v1.parquet",
+    ],
+)
+def test_listed_file_gets_regional_url(api, key):
+    status, body = get_file(api, key)
+    url = urlsplit(body["file_url"])
     assert (status, body["expires_in"]) == (200, 300)
     # 전역 주소로 서명하면 새 서울 버킷에서 400이 난다(12/20 사전 점검)
     assert url.netloc == f"{BUCKET}.s3.ap-northeast-2.amazonaws.com"
-    assert url.path == "/manifest.json"
+    assert url.path == f"/{key}"
     assert parse_qs(url.query)["X-Amz-Expires"] == ["300"]
 
 
 @pytest.mark.parametrize(
-    ("method", "path"), [("POST", "/manifest"), ("GET", "/signals"), ("GET", "/")]
+    "key", ["vendor/full-v2.tar", "manifest.json", "signals/x.json", "/vendor/full-v1.tar", ""]
+)
+def test_unlisted_file_is_forbidden(api, key):
+    assert get_file(api, key) == (403, {"error": "forbidden"})
+
+
+def test_file_needs_key_and_customer(api):
+    assert call(api, "GET", "/files")[0] == 403
+    wrong = {"queryStringParameters": {"key": "vendor/full-v1.tar"}, "key": "wrong"}
+    assert call(api, "GET", "/files", **wrong)[0] == 401
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/manifest"),
+        ("GET", "/signals"),
+        ("POST", "/files"),
+        ("POST", "/consent"),
+        ("GET", "/"),
+    ],
 )
 def test_unknown_route(api, method, path):
     assert call(api, method, path)[0] == 404
@@ -118,50 +218,55 @@ def test_unknown_route(api, method, path):
 def test_contract_example_is_accepted(api, monkeypatch):
     text = CONTRACT.read_text(encoding="utf-8")
     example = re.search(r'```json\n(\{"signals".+?)\n```', text, re.S).group(1)
-    canonical = re.search(r'```\n(\{"base_month".+?)\n```', text).group(1)
-    signal_id = json.loads(example)["signals"][0]["signal_id"]
-    assert hashlib.sha256(canonical.encode()).hexdigest() == signal_id
     set_now(monkeypatch, api, 2026, 12, 23)
-    assert call(api, "POST", "/signals", example)[0] == 202
+    assert call(api, "POST", "/signals", example) == (202, {"received": 1})
 
 
-def test_stores_only_allowed_fields(api, monkeypatch):
+def test_stores_one_file_per_request(api, monkeypatch):
     set_now(monkeypatch, api, 2026, 12, 22, 15, 30)  # 한국은 12/23 00:30
-    dirty = SIGNAL | {"business_no": "123-45-67890", "item_concept": " 육각 볼트 "}
-    status, body = post(api, dirty, SIGNAL)
-    assert status == 202
-    assert (body["accepted"], body["stored"], body["duplicates"]) == (1, 1, 0)
-
-    marker, key = sorted(stored_keys(), key=lambda k: "_ids" not in k)
-    signal_id = marker.removeprefix("signals/_ids/mock-a/")
-    assert key == f"signals/mock-a/2026-12-23/{signal_id}.json"
-    saved = json.loads(boto3.client("s3").get_object(Bucket=BUCKET, Key=key)["Body"].read())
-    assert saved.pop("received_at") == "2026-12-22T15:30:00+00:00"
-    assert saved == SIGNAL | {"signal_id": signal_id}
-
-
-def test_same_signal_on_another_day_is_stored_once_per_customer(api, monkeypatch):
-    set_now(monkeypatch, api, 2026, 12, 22)
-    post(api, SIGNAL)
-    set_now(monkeypatch, api, 2026, 12, 23)
-    assert post(api, SIGNAL)[1] | {"id": ""} == {
-        "accepted": 1,
-        "stored": 0,
-        "duplicates": 1,
-        "id": "",
+    dirty = SIGNAL | {
+        "business_no": "123-45-67890",
+        "item_concept": " 육각 볼트 ",
+        "spec": [{"axis": " 재질 ", "value": "SUS304"}],
     }
-    assert post(api, SIGNAL, customer="mock-b")[1]["stored"] == 1
-    assert len([k for k in stored_keys() if "_ids" not in k]) == 2
+    assert post(api, dirty, SIGNAL | {"spec": []}) == (202, {"received": 2})
+
+    [key] = stored_keys()
+    folder, name = key.rsplit("/", 1)
+    assert folder == f"signals/{customer_ref('mock-a')}/2026-12-23"
+    assert re.fullmatch(r"[0-9a-f]{32}\.json", name)
+    assert read(key) == {
+        "received_at": "2026-12-22T15:30:00+00:00",
+        "signals": [
+            # unit을 안 보내면 null로 남긴다
+            SIGNAL | {"spec": [{"axis": "재질", "value": "SUS304", "unit": None}]},
+            SIGNAL | {"spec": []},
+        ],
+    }
 
 
-def test_resend_finishes_signal_that_stopped_after_marker(api, monkeypatch):
-    set_now(monkeypatch, api, 2026, 12, 22)
+def test_resent_signal_is_kept_as_another_file(api):
+    for request_id in ("r1", "r2"):
+        context = {"http": {"method": "POST"}, "requestId": request_id}
+        assert post(api, SIGNAL, requestContext=context) == (202, {"received": 1})
+    assert [k.rsplit("/", 1)[1] for k in stored_keys()] == ["r1.json", "r2.json"]
+
+
+def test_customer_is_stored_only_as_pseudonym(api):
     post(api, SIGNAL)
-    key = next(k for k in stored_keys() if "_ids" not in k)
-    boto3.client("s3").delete_object(Bucket=BUCKET, Key=key)
-    set_now(monkeypatch, api, 2026, 12, 23)
-    assert post(api, SIGNAL)[1]["stored"] == 1
-    assert key in stored_keys()
+    post(api, SIGNAL, customer="mock-b")
+    keys = stored_keys()
+    assert {k.split("/")[1] for k in keys} == {customer_ref("mock-a"), customer_ref("mock-b")}
+    assert not any("mock-" in k or "mock-" in json.dumps(read(k)) for k in keys)
+
+
+def test_missing_pseudonym_key_stores_nothing(api):
+    boto3.client("secretsmanager").delete_secret(
+        SecretId="customer-ref-hmac", ForceDeleteWithoutRecovery=True
+    )
+    with pytest.raises(ClientError):
+        post(api, SIGNAL)
+    assert stored_keys() == []
 
 
 @pytest.mark.parametrize(
@@ -179,7 +284,7 @@ def test_resend_finishes_signal_that_stopped_after_marker(api, monkeypatch):
     ],
 )
 def test_forbidden_field_rejects_whole_request(api, field):
-    nested = SIGNAL | {"spec": SIGNAL["spec"] | {field: "x"}}
+    nested = SIGNAL | {"spec": [SIGNAL["spec"][0] | {field: "x"}]}
     status, body = post(api, SIGNAL, nested)
     assert (status, body["error"]) == (400, "rejected")
     assert field in body["reason"]
@@ -197,15 +302,20 @@ def test_forbidden_field_rejects_whole_request(api, field):
         {"item_concept": "  "},
         {"item_concept": "가" * 101},
         {"item_concept": "\ud800"},
-        {"spec": {"axis": "나사 지름"}},
+        {"spec": {"axis": "나사 지름", "value": "8"}},
+        {"spec": [{"axis": "나사 지름"}]},
+        {"spec": [{"axis": "나사 지름", "value": "8", "memo": "x"}]},
+        {"spec": [{"axis": "나사 지름", "value": 8}]},
+        {"spec": [{"axis": "나사 지름", "value": "8", "unit": ""}]},
+        {"spec": ["M8"]},
         {"spec": "M8"},
+        {"spec": None},
         {"evidence": "quoted"},
         {"evidence": ["goods_received"]},
         {"base_month": "2026-13"},
         {"base_month": "2026-11\n"},
         {"base_month": "2999-01"},
         {"signal_id": "0" * 64},
-        {"signal_id": None},
     ],
 )
 def test_invalid_signal_rejects_whole_request(api, change):
@@ -253,7 +363,7 @@ def test_base64_body(api):
 
 
 def test_log_has_no_key_signal_or_url(api, caplog):
-    call(api, "GET", "/manifest")
+    get_file(api, "vendor/full-v1.tar")
     post(api, SIGNAL)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name == "root")
     assert '"status": 202' in text
