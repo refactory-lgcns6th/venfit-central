@@ -13,7 +13,7 @@
 - 아래 "공통 구현 규칙" 중 고객사 클러스터 전용 항목(IRSA·Valkey·Aurora·NetworkPolicy·Jenkins)은 해당하지 않음. 비밀 값은 실행할 때 Secrets Manager에서 받음.
 - 중앙은 배치(ECS Fargate)와 배포 API(Lambda)라 `/healthz`·`/readyz`·SIGTERM 항목도 해당하지 않음. `contracts/`에 없는 상태 확인 경로를 새로 만들지 않음.
 - 배포 API의 중복 처리는 `contracts/distribution-api.md`를 따름(같은 신호는 한 번만 저장). `Idempotency-Key`를 필수로 만들지 않음.
-- 셀프 머지 레포. 아래 작업 순서 4~7번 대신, PR을 draft 없이 바로 올리고 셀프 리뷰·리뷰 승인 없이 검사가 통과하면 작성자가 머지함.
+- 셀프 머지 레포. 아래 작업 순서 4~8번 대신, PR을 draft 없이 바로 올리고 셀프 리뷰·리뷰 승인 없이 검사가 통과하면 작성자가 머지함.
 
 ## 작업 순서
 
@@ -24,8 +24,9 @@
 4. PR은 draft로 만듦. 제목은 이슈 제목과 같게 `종류 : [영역] 내용`. 본문은 org PR 템플릿 항목을 모두 채우고 `Closes #이슈번호`를 적음.
 5. draft 상태에서 자기 에이전트로 셀프 리뷰를 돌리고(예: Claude Code `/code-review`, Codex CLI `/review`) 지적을 반영함. 고칠 게 남으면 개발로 돌아감.
 6. 셀프 리뷰가 끝나면 Ready for review로 바꾸고, 검사 통과를 확인한 뒤 리뷰어를 지정함(`CODEOWNERS`가 있으면 자동 지정).
-7. 리뷰 지적은 고쳐서 다시 push함. 승인 1명을 받으면 작성자가 최신 `main`을 반영하고 머지함.
-8. 커밋·PR·댓글에 `Co-Authored-By`, `Generated with` 같은 자동 서명을 넣지 않음.
+7. 리뷰 코멘트마다 작성자가 고쳐서 push하고, 어떻게 해결했는지(고치지 않으면 그 이유) 답글을 단 뒤 Resolve conversation을 누름. 답글 없이 닫지 않음.
+8. 코멘트가 모두 resolve되고 승인 1명을 받으면 작성자가 최신 `main`을 반영하고 머지함.
+9. 커밋·PR·댓글에 `Co-Authored-By`, `Generated with` 같은 자동 서명을 넣지 않음.
 
 PR 형식은 `pr-rules` 검사가 확인하며, 통과하지 않으면 머지되지 않음.
 
