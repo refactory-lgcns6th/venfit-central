@@ -46,7 +46,7 @@ PR 형식은 `pr-rules` 검사가 확인하며, 통과하지 않으면 머지되
 - AWS 호출은 SDK 기본 자격 증명 체인만 씀(액세스 키를 넣지 않음).
 - 로그는 표준출력 JSON 한 줄. 필드는 `ts`, `level`, `service`, `trace_id`, `pr_id`, `agent_id`, `msg`. 토큰·비밀번호·단가·거래 금액·메일 본문·개인 연락처는 찍지 않음.
 - `/healthz`, `/readyz`를 두고, SIGTERM을 받으면 30초 안에 처리 중인 일을 끝냄.
-- 파드 안에 상태를 두지 않음. 세션은 Valkey, 업무 데이터는 Aurora.
+- 파드 안에 상태를 두지 않음. 로그인 세션과 업무 데이터는 Aurora, 짧은 작업 메모리와 캐시만 Valkey. 세션 ID와 사용자 토큰은 Valkey에 넣지 않음.
 - 쓰기 요청은 `Idempotency-Key`로 한 번만 처리함.
 - 시간은 UTC로 저장하고 화면에서만 Asia/Seoul로 보여 줌.
 - Dockerfile은 레포에 두고 root가 아닌 사용자로 실행함. 빌드·푸시는 Jenkins만 함.
