@@ -1,7 +1,14 @@
 # 중앙 DB 테이블 SQL
 
-`V1__<내용>.sql`, `V2__<내용>.sql` 순서로 둔다. 메타데이터 명세가 확정되면 넣는다.
+`V1__<내용>.sql`, `V2__<내용>.sql` 순서로 둔다.
 이미 적용한 파일은 고치지 않고 다음 번호로 새로 만든다. 고치면 `migrate`가 멈춘다.
+
+| 파일 | 내용 |
+|---|---|
+| `V1__llm_calls.sql` | LLM 호출 수와 받은 결과(`public`) |
+| `V2__central_schema_v5_6.sql` | 중앙 DB v5.6. 원장 `venfit`, 배포 준비 표 `c02_stage`, 배포용 뷰 `c02_wire`(18개) |
+
+`c02_wire`의 뷰를 바꾸면 [`bundle/tables.toml`](../bundle/tables.toml)과 [`contracts/bundle-manifest.md`](../contracts/bundle-manifest.md)도 함께 바꾼다. 다르면 시험이 실패한다.
 
 - 이름의 `<내용>`은 영문 소문자, 숫자, `_`만 쓴다. 번호는 1부터 빠짐없이 하나씩 늘린다.
 - 파일 하나를 트랜잭션 하나로 적용한다. 중간에 실패하면 그 파일은 하나도 남지 않는다. `BEGIN`, `COMMIT`, `CREATE INDEX CONCURRENTLY`는 쓸 수 없다.

@@ -23,6 +23,8 @@ from common.config import Settings
 log = logging.getLogger(__name__)
 
 MANIFEST_KEY = "manifest.json"
+# 배포용 뷰만 있는 스키마. venfit(원장)과 c02_stage(준비 표)는 읽지 않는다
+SCHEMA = "c02_wire"
 ROWS_PER_BATCH = 10_000
 
 
@@ -34,7 +36,7 @@ def write_table(conn: psycopg.Connection, table: Table, path: Path) -> int:
     """테이블을 key 순서로 Parquet 파일에 쓰고 행 수를 돌려준다. 트랜잭션 안에서 부른다."""
     query = sql.SQL("select {} from {} order by {}").format(
         sql.SQL(", ").join(map(sql.Identifier, table.schema.names)),
-        sql.Identifier(table.name),
+        sql.Identifier(SCHEMA, table.name),
         sql.SQL(", ").join(map(sql.Identifier, table.key)),
     )
     count = 0

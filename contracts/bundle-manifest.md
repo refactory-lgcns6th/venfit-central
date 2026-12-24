@@ -78,13 +78,13 @@
 
 ### 업체 파일의 표
 
-DB v5.5 `c02_wire`의 18개 표, 98개 컬럼이다.
+중앙 DB v5.6 `c02_wire`의 18개 표, 98개 컬럼이다. 컬럼 이름과 형식은 [`tables.toml`](../bundle/tables.toml)이 기준이다. `jsonb`, `uuid`, `numeric` 열은 글자(string)로 나간다.
 
 `source`, `listing`, `product`, `listing_item`, `evidence`, `graph_schema_version`, `product_spec`, `expression`, `vendor`, `business_registration`, `business_status`, `source_vendor`, `site`, `supply_relation`, `site_capability`, `certification`, `financial_record`, `supply_summary`
 
 `supply_summary`는 고객사 신호를 모은 결과다.
 
-- 현재 동의한 서로 다른 고객사가 3곳 이상일 때만 넣는다. 사람의 공개 승인은 없다. 3곳 미만이 되면 다음 변경분의 `supply_summary.delete.parquet`으로 지운다.
+- 현재 동의한 서로 다른 고객사가 3곳 이상일 때만 넣는다. 사람의 공개 승인은 없다. 3곳 미만이 되면 다음 `full`에서 빠진다. 변경분을 만들게 되면 `supply_summary.delete.parquet`으로도 알린다.
 - 품목명은 중앙이 정한 공개 품목명이다.
 
 ## 서명
@@ -106,15 +106,15 @@ DB v5.5 `c02_wire`의 18개 표, 98개 컬럼이다.
    - 그래프는 고객사 볼륨을 다시 채우는 순서가 따로 있다(venfit-deploy `apps/neo4j/README.md`).
 5. 파일마다 `GET /files?key=`로 주소를 받아 바로 내려받고 `sha256`을 확인한다. 하나라도 틀리면 멈춘다.
 6. 데이터셋 하나를 한 트랜잭션으로 반영하고 버전을 기록한다.
+   - **`full`을 받으면 그 데이터셋을 파일 내용과 똑같이 맞춘다. 파일에 없는 행은 지운다.** 지금은 바뀔 때마다 전체를 내므로, 지우지 않으면 철회된 공급 집계(`supply_summary`)가 고객사에 남는다.
 
 ## 지금 만드는 것
 
-- `bundle` 명령은 [`tables.toml`](../bundle/tables.toml)에 적은 표로 `vendor/full-vN.tar`를 만든다. 표가 비어 있어 지금은 실행하면 실패로 끝난다.
+- `bundle` 명령은 [`tables.toml`](../bundle/tables.toml)에 적은 표 18개를 중앙 DB의 `c02_wire` 뷰에서 읽어 `vendor/full-vN.tar`를 만든다. 뷰가 읽는 준비 표(`c02_stage`)를 채우는 배치와 신호를 판정하는 배치는 아직 없다. 18개 표가 모두 비어 있으면 실패로 끝난다.
 - 내용이 앞 버전과 같으면 새 묶음을 내지 않는다.
 - 그래프, 임베딩, 스키마 파일을 만드는 코드는 아직 없다. 목록에 이미 있으면 그대로 둔다.
 
 ## 확인 필요
 
-- 업체 정보 표의 컬럼 이름과 형식(DDL을 기다린다)
 - 업체 정보 변경분(`vendor/delta-vN.tar`)을 만드는 방법과, 전체를 다시 낼 주기. 지금은 바뀔 때마다 전체를 낸다
 - 옛 파일을 지우는 규칙. 지금은 어느 경로도 저절로 지워지지 않는다
