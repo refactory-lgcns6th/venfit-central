@@ -1,4 +1,4 @@
-# 수집 배치 이미지. 명령: daily(기본), migrate, glossary, bundle, check
+# 수집 배치 이미지. 명령: daily(기본), migrate, bundle, check
 # Fargate 작업 정의가 X86_64다(venfit-infra-central batch.tf)
 FROM ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c AS uv
 

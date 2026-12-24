@@ -1,7 +1,7 @@
 [project]
 name = "venfit-central"
 version = "0.1.0"
-description = "벤핏 중앙 서버 앱: 수집 배치, 용어집, 배포 묶음"
+description = "벤핏 중앙 서버 앱: 수집 배치, 품목 표현과 정의 임베딩, 배포 묶음"
 # Fargate 이미지와 배포 API Lambda(venfit-infra-central api.tf)가 모두 3.12다
 requires-python = "==3.12.*"
 dependencies = [

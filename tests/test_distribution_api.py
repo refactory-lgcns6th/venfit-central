@@ -5,6 +5,7 @@ import hmac
 import importlib
 import json
 import re
+import unicodedata
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,12 +20,17 @@ REF_KEY = "ref-key"
 CONTRACT = Path(__file__).resolve().parent.parent / "contracts" / "distribution-api.md"
 SIGNAL = {
     "business_no": "1234567890",
-    "item_concept": "육각 볼트",
-    "spec": [{"axis": "나사 지름", "value": "8", "unit": "mm"}],
+    "item_name": "SUS 볼트 M8",
+    "spec": [{"axis": "나사 지름", "value": 8, "unit": "mm"}],
     "evidence": "goods_received",
     "base_month": "2026-11",
 }
-
+CONSENT = {
+    "request_id": "6f1c1e0a-3c55-4b0e-9d3e-0c8b1b1f2a10",
+    "action": "GRANT",
+    "requested_at": "2026-12-24T06:00:00Z",
+}
+CONSENT_KEY = f"consent/{CONSENT['request_id']}.json"
 
 PAYLOAD = {
     "bundle_version": 3,
@@ -102,6 +108,11 @@ def call(api, method, path, body=None, customer="mock-a", key=KEY, **event):
 
 def post(api, *signals, **kwargs):
     return call(api, "POST", "/signals", json.dumps({"signals": signals}), **kwargs)
+
+
+def consent(api, change=None, **kwargs):
+    body = json.dumps(CONSENT | (change or {}))
+    return call(api, "POST", "/signals/consent", body, **kwargs)
 
 
 def stored_keys():
@@ -208,6 +219,7 @@ def test_file_needs_key_and_customer(api):
         ("GET", "/signals"),
         ("POST", "/files"),
         ("POST", "/consent"),
+        ("GET", "/signals/consent"),
         ("GET", "/"),
     ],
 )
@@ -220,13 +232,14 @@ def test_contract_example_is_accepted(api, monkeypatch):
     example = re.search(r'```json\n(\{"signals".+?)\n```', text, re.S).group(1)
     set_now(monkeypatch, api, 2026, 12, 23)
     assert call(api, "POST", "/signals", example) == (202, {"received": 1})
+    example = re.search(r'```json\n(\{"request_id".+?)\n```', text, re.S).group(1)
+    assert call(api, "POST", "/signals/consent", example) == (202, {"status": "GRANTED"})
 
 
 def test_stores_one_file_per_request(api, monkeypatch):
     set_now(monkeypatch, api, 2026, 12, 22, 15, 30)  # 한국은 12/23 00:30
     dirty = SIGNAL | {
         "business_no": "123-45-67890",
-        "item_concept": " 육각 볼트 ",
         "spec": [{"axis": " 재질 ", "value": "SUS304"}],
     }
     assert post(api, dirty, SIGNAL | {"spec": []}) == (202, {"received": 2})
@@ -299,14 +312,21 @@ def test_forbidden_field_rejects_whole_request(api, field):
         {"business_no": 1234567890},
         {"business_no": "1234567890\n"},
         {"business_no": "１２３４５６７８９０"},
-        {"item_concept": "  "},
-        {"item_concept": "가" * 101},
-        {"item_concept": "\ud800"},
+        {"item_name": ""},
+        {"item_name": " \t\u3000"},
+        {"item_name": "\ud800"},
+        {"item_name": 8},
+        {"item_name": None},
+        {"item_concept": "육각 볼트"},
         {"spec": {"axis": "나사 지름", "value": "8"}},
         {"spec": [{"axis": "나사 지름"}]},
         {"spec": [{"axis": "나사 지름", "value": "8", "memo": "x"}]},
-        {"spec": [{"axis": "나사 지름", "value": 8}]},
+        {"spec": [{"axis": " ", "value": "8"}]},
         {"spec": [{"axis": "나사 지름", "value": "8", "unit": ""}]},
+        {"spec": [{"axis": "나사 지름", "value": "8", "unit": 1}]},
+        {"spec": [{"axis": "재질", "value": "a"}, {"axis": "재질", "value": "b"}]},
+        {"spec": [{"axis": "재질", "value": "a"}, {"axis": " 재질 ", "value": "a"}]},
+        {"spec": [{"axis": f"축{i}", "value": i} for i in range(11)]},
         {"spec": ["M8"]},
         {"spec": "M8"},
         {"spec": None},
@@ -322,6 +342,189 @@ def test_invalid_signal_rejects_whole_request(api, change):
     status, body = post(api, SIGNAL, SIGNAL | change)
     assert (status, body["error"]) == (400, "rejected")
     assert stored_keys() == []
+
+
+def test_old_item_concept_is_rejected(api):
+    old = {k: v for k, v in SIGNAL.items() if k != "item_name"} | {"item_concept": "육각 볼트"}
+    assert post(api, old)[0] == 400
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["  SUS 볼트\tM8 \n", unicodedata.normalize("NFD", "볼트"), "가" * 5000, "\u3000ＳＵＳ３０４"],
+)
+def test_item_name_is_stored_as_is(api, name):
+    assert post(api, SIGNAL | {"item_name": name})[0] == 202
+    assert read(stored_keys()[0])["signals"][0]["item_name"] == name
+
+
+def post_value(api, literal):
+    """규격 값 자리에 JSON 글자를 그대로 넣어 보낸다."""
+    body = json.dumps({"signals": [SIGNAL | {"spec": [{"axis": "값", "value": "@"}]}]})
+    return call(api, "POST", "/signals", body.replace('"@"', literal))
+
+
+@pytest.mark.parametrize(
+    "literal",
+    ["8", '"8"', "8.0", "-0.5", "0", "true", "false", "1", "9" * 400, json.dumps("긴 값" * 100)],
+)
+def test_spec_value_keeps_its_type(api, literal):
+    assert post_value(api, literal)[0] == 202
+    raw = boto3.client("s3").get_object(Bucket=BUCKET, Key=stored_keys()[0])["Body"].read()
+    # 읽어서 비교하면 1 == True라 구별되지 않는다. 저장된 글자로 본다
+    text = json.dumps(json.loads(literal), ensure_ascii=False)
+    assert f'"value": {text}, "unit": null' in raw.decode()
+
+
+@pytest.mark.parametrize(
+    "literal",
+    ["null", "{}", "[]", '""', '"  "', '"\\ud800"', "NaN", "Infinity", "-Infinity", "1e999"]
+    + ["9" * 5000],  # 파이썬이 읽지 못하는 길이의 정수
+)
+def test_wrong_spec_value_is_rejected(api, literal):
+    assert post_value(api, literal)[0] == 400
+    assert stored_keys() == []
+
+
+def test_spec_text_is_trimmed_and_ten_specs_are_allowed(api):
+    spec = [{"axis": f" 축{i} ", "value": " a ", "unit": " mm "} for i in range(10)]
+    assert post(api, SIGNAL | {"spec": spec})[0] == 202
+    saved = read(stored_keys()[0])["signals"][0]["spec"]
+    assert saved == [{"axis": f"축{i}", "value": "a", "unit": "mm"} for i in range(10)]
+
+
+@pytest.mark.parametrize(("action", "status"), [("GRANT", "GRANTED"), ("REVOKE", "REVOKED")])
+def test_consent_is_stored_with_pseudonym(api, monkeypatch, action, status):
+    set_now(monkeypatch, api, 2026, 12, 24, 6, 1)
+    assert consent(api, {"action": action}) == (202, {"status": status})
+    assert stored_keys() == [CONSENT_KEY]
+    assert read(CONSENT_KEY) == {
+        "request_id": CONSENT["request_id"],
+        "action": action,
+        "requested_at": "2026-12-24T06:00:00+00:00",
+        "customer_ref": customer_ref("mock-a"),
+        "received_at": "2026-12-24T06:01:00+00:00",
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"request_id": CONSENT["request_id"].upper()},
+        {"requested_at": "2026-12-24T15:00:00+09:00"},
+        {"requested_at": "2026-12-24T06:00:00.000Z"},
+    ],
+)
+def test_same_consent_again_gives_first_result(api, monkeypatch, change):
+    set_now(monkeypatch, api, 2026, 12, 24, 6, 1)
+    consent(api)
+    first = read(CONSENT_KEY)
+    set_now(monkeypatch, api, 2026, 12, 25)
+    assert consent(api, change) == (202, {"status": "GRANTED"})
+    assert stored_keys() == [CONSENT_KEY]
+    assert read(CONSENT_KEY) == first
+
+
+@pytest.mark.parametrize(
+    ("change", "customer"),
+    [
+        ({"action": "REVOKE"}, "mock-a"),
+        ({"requested_at": "2026-12-24T06:00:01Z"}, "mock-a"),
+        ({}, "mock-b"),
+    ],
+)
+def test_different_consent_with_same_id_is_conflict(api, change, customer):
+    consent(api)
+    first = read(CONSENT_KEY)
+    assert consent(api, change, customer=customer) == (409, {"error": "conflict"})
+    assert read(CONSENT_KEY) == first
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"request_id": "../manifest"},
+        {"request_id": CONSENT["request_id"].replace("-", "")},
+        {"request_id": f"{{{CONSENT['request_id']}}}"},
+        {"request_id": CONSENT["request_id"] + "\n"},
+        {"request_id": None},
+        {"action": "GRANTED"},
+        {"action": "grant"},
+        {"action": ["GRANT"]},
+        {"requested_at": "2026-12-24T06:00:00"},
+        {"requested_at": "2026-12-24"},
+        {"requested_at": "2026-02-30T06:00:00Z"},
+        {"requested_at": "2026-12-24 06:00:00Z"},
+        {"requested_at": "0001-01-01T00:00:00+09:00"},
+        {"requested_at": 1766556000},
+        {"customer_id": "mock-a"},
+        {"status": "GRANTED"},
+    ],
+)
+def test_invalid_consent_is_rejected(api, change):
+    status, body = consent(api, change)
+    assert (status, body["error"]) == (400, "rejected")
+    assert stored_keys() == []
+
+
+@pytest.mark.parametrize("field", list(CONSENT))
+def test_consent_needs_every_field(api, field):
+    body = json.dumps({k: v for k, v in CONSENT.items() if k != field})
+    assert call(api, "POST", "/signals/consent", body)[0] == 400
+
+
+@pytest.mark.parametrize("body", [None, "{", "[]", "null"])
+def test_unreadable_consent_is_bad_request(api, body):
+    assert call(api, "POST", "/signals/consent", body)[0] == 400
+
+
+def test_consent_needs_key_and_size_limit(api):
+    assert consent(api, key="wrong")[0] == 401
+    assert call(api, "POST", "/signals/consent", " " * (256 * 1024 + 1))[0] == 413
+    assert stored_keys() == []
+
+
+def fail_put(api, monkeypatch, *codes):
+    """put_object가 codes 차례로 실패한 뒤 진짜로 쓴다. 부른 횟수를 담은 목록을 돌려준다."""
+    real, left, calls = api.s3.put_object, list(codes), []
+
+    def put_object(**kwargs):
+        calls.append(kwargs["IfNoneMatch"])
+        if left:
+            raise ClientError({"Error": {"Code": left.pop(0)}}, "PutObject")
+        return real(**kwargs)
+
+    monkeypatch.setattr(api.s3, "put_object", put_object)
+    return calls
+
+
+def test_consent_retries_simultaneous_write_once(api, monkeypatch):
+    calls = fail_put(api, monkeypatch, "ConditionalRequestConflict")
+    assert consent(api) == (202, {"status": "GRANTED"})
+    assert calls == ["*", "*"]
+    assert stored_keys() == [CONSENT_KEY]
+
+
+@pytest.mark.parametrize(
+    ("codes", "count"), [(["ConditionalRequestConflict"] * 2, 2), (["AccessDenied"], 1)]
+)
+def test_consent_s3_error_is_not_hidden(api, monkeypatch, codes, count):
+    calls = fail_put(api, monkeypatch, *codes)
+    with pytest.raises(ClientError):
+        consent(api)
+    assert len(calls) == count
+
+
+def test_consent_read_error_is_not_hidden(api, monkeypatch):
+    consent(api)
+
+    def get_object(**_):
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+
+    monkeypatch.setattr(api.s3, "get_object", get_object)
+    with pytest.raises(ClientError):
+        consent(api)
 
 
 def test_base_month_follows_korean_time(api, monkeypatch):
@@ -365,7 +568,14 @@ def test_base64_body(api):
 def test_log_has_no_key_signal_or_url(api, caplog):
     get_file(api, "vendor/full-v1.tar")
     post(api, SIGNAL)
+    consent(api)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name == "root")
     assert '"status": 202' in text
-    for secret in (KEY, SIGNAL["business_no"], "X-Amz-Signature"):
+    for secret in (
+        KEY,
+        SIGNAL["business_no"],
+        SIGNAL["item_name"],
+        CONSENT["request_id"],
+        "X-Amz-Signature",
+    ):
         assert secret not in text

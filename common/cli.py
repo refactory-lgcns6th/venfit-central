@@ -22,9 +22,8 @@ def _not_implemented(_settings: Settings) -> bool:
 
 # 명령 -> (설명, 함수). 함수는 성공이면 True를 돌려준다
 COMMANDS: dict[str, tuple[str, Callable[[Settings], bool]]] = {
-    "daily": ("매일 도는 전체 배치(수집, 용어집, 묶음)", _not_implemented),
+    "daily": ("매일 도는 전체 배치(수집, 품목 표현과 정의 임베딩, 묶음)", _not_implemented),
     "migrate": ("중앙 DB 테이블 변경 적용", migrate.run),
-    "glossary": ("품목 용어집 생성", _not_implemented),
     "bundle": ("배포 묶음 만들기와 서명", bundle.run),
     "check": ("DB, Neo4j, S3 연결 확인", check.run),
 }
