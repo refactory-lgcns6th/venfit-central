@@ -22,8 +22,8 @@
    - 종류: `feat` `fix` `infra` `docs` `test` `refactor` `chore` `style`
 3. 커밋 메시지는 `종류 : 내용`. 콜론 앞뒤를 띄움.
 4. PR은 draft로 만듦. 제목은 이슈 제목과 같게 `종류 : [영역] 내용`. 본문은 org PR 템플릿 항목을 모두 채우고 `Closes #이슈번호`를 적음.
-5. draft 상태에서 자기 에이전트로 셀프 리뷰를 돌리고(예: Claude Code `/code-review`, Codex CLI `/review`) 지적을 반영함. 고칠 게 남으면 개발로 돌아감.
-6. 셀프 리뷰가 끝나면 Ready for review로 바꾸고, 검사 통과를 확인한 뒤 리뷰어를 지정함(`CODEOWNERS`가 있으면 자동 지정).
+5. draft 상태에서 CI 검사를 먼저 통과시킴. 통과하면 자기 에이전트로 셀프 리뷰를 돌리고(예: Claude Code `/code-review`, Codex CLI `/review`) 지적을 반영함. 검사나 셀프 리뷰에서 걸리면 개발로 돌아감.
+6. 마지막 커밋까지 검사가 통과하고 셀프 리뷰가 끝나면 Ready for review로 바꾸고 리뷰어를 지정함(`CODEOWNERS`가 있으면 자동 지정).
 7. 리뷰 코멘트마다 작성자가 고쳐서 push하고, 어떻게 해결했는지(고치지 않으면 그 이유) 답글을 단 뒤 Resolve conversation을 누름. 답글 없이 닫지 않음.
 8. 코멘트가 모두 resolve되고 승인 1명을 받으면 작성자가 최신 `main`을 반영하고, 마지막 커밋의 검사 통과를 확인한 뒤 머지함.
 9. 커밋·PR·댓글에 `Co-Authored-By`, `Generated with` 같은 자동 서명을 넣지 않음.
