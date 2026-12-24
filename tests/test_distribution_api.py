@@ -344,6 +344,29 @@ def test_invalid_signal_rejects_whole_request(api, change):
     assert stored_keys() == []
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"item_name": "볼트\x00M8"},
+        {"item_name": "볼트\x00"},
+        {"spec": [{"axis": "재\x00질", "value": "SUS304"}]},
+        {"spec": [{"axis": "재질", "value": "SUS\x00304"}]},
+        {"spec": [{"axis": "나사 지름", "value": 8, "unit": "m\x00m"}]},
+        {"base_month": "0000-01"},
+        {"base_month": "0000-12"},
+    ],
+)
+def test_value_postgres_cannot_store_is_rejected(api, change):
+    status, body = post(api, SIGNAL, SIGNAL | change, SIGNAL)  # 앞뒤는 정상 신호
+    assert (status, body["error"]) == (400, "rejected")
+    assert body["reason"].startswith("signals[1].")
+    assert stored_keys() == []
+
+
+def test_first_storable_year_is_accepted(api):
+    assert post(api, SIGNAL | {"base_month": "0001-01"})[0] == 202
+
+
 def test_old_item_concept_is_rejected(api):
     old = {k: v for k, v in SIGNAL.items() if k != "item_name"} | {"item_concept": "육각 볼트"}
     assert post(api, old)[0] == 400

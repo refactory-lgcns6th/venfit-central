@@ -58,7 +58,8 @@ MAX_SPECS = 10
 MAX_BODY_BYTES = 256 * 1024
 KST = datetime.timezone(datetime.timedelta(hours=9))
 BUSINESS_NO = re.compile(r"[0-9]{10}")
-BASE_MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+# 0000년은 PostgreSQL date에 없다
+BASE_MONTH = re.compile(r"(?!0000)[0-9]{4}-(0[1-9]|1[0-2])")
 CONSENT_FIELDS = {"request_id", "action", "requested_at"}
 CONSENT_STATUS = {"GRANT": "GRANTED", "REVOKE": "REVOKED"}
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -167,8 +168,9 @@ def _forbidden_keys(value):
 
 
 def _text(value):
-    """비어 있지 않은 문자열인지 본다. 길이는 본문 크기 제한으로만 막는다."""
-    if not isinstance(value, str) or not value.strip():
+    """중앙 DB에 저장할 수 있는, 비어 있지 않은 문자열인지 본다. 길이는 본문 크기로만 막는다."""
+    # PostgreSQL의 text와 jsonb는 NUL을 저장하지 못한다. 지우면 원문이 바뀌므로 거부한다
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
         return False
     try:
         value.encode("utf-8")
@@ -229,13 +231,13 @@ def _validate_signals(payload, now):
         if not isinstance(bno, str) or not BUSINESS_NO.fullmatch(bno.replace("-", "")):
             return None, f"signals[{i}].business_no: 사업자번호 10자리여야 한다"
         if not _text(s["item_name"]):
-            return None, f"signals[{i}].item_name: 비어 있지 않은 문자열이어야 한다"
+            return None, f"signals[{i}].item_name: NUL이 없고 비어 있지 않은 문자열이어야 한다"
         spec = _clean_spec(s["spec"])
         if spec is None:
             return (
                 None,
                 f"signals[{i}].spec: [{{axis, value, unit?}}] 목록, {MAX_SPECS}개까지, "
-                "축은 겹치지 않고 value는 문자열·숫자·불리언이어야 한다",
+                "축은 겹치지 않고 value는 문자열·숫자·불리언, 글자에는 NUL이 없어야 한다",
             )
         if not isinstance(s["evidence"], str) or s["evidence"] not in EVIDENCE_TYPES:
             return (
@@ -244,7 +246,7 @@ def _validate_signals(payload, now):
             )
         month = s["base_month"]
         if not isinstance(month, str) or not BASE_MONTH.fullmatch(month) or month > this_month:
-            return None, f"signals[{i}].base_month: YYYY-MM 형식, 이번 달까지여야 한다"
+            return None, f"signals[{i}].base_month: YYYY-MM 형식, 0001년부터 이번 달까지여야 한다"
         clean.append(
             {
                 "business_no": bno.replace("-", ""),

@@ -65,11 +65,12 @@
 | `spec[].value` | 값 | 비어 있지 않은 문자열, 숫자, 불리언. 형을 그대로 저장한다(`8`과 `"8"`은 다르다). 문자열은 앞뒤 공백을 지운다. `null`, 객체, 배열, `NaN`, 무한대는 `400` |
 | `spec[].unit` | 단위 | 비어 있지 않은 문자열이나 `null`. 앞뒤 공백을 지운다. 안 보내면 `null`로 저장한다 |
 | `evidence` | 근거 유형 | `goods_received`(입고 완료)만 |
-| `base_month` | 기준 월 | `YYYY-MM`, 한국 시각으로 이번 달까지 |
+| `base_month` | 기준 월 | `YYYY-MM`, 한국 시각으로 이번 달까지. 연도 `0000`은 `400` |
 
 - **금지 필드가 하나라도 있으면 요청 전체를 거부한다**(중첩된 곳까지 본다): `customer_name`, `customer_id`, `internal_item_name`, `item_code`, `quantity`, `unit_price`, `due_date`, `transaction_date`, `po_number`. 표에 없는 다른 필드도 거부한다.
 - 신호 하나가 틀려도 요청 전체를 거부한다. 빈 목록(`"signals": []`)도 거부한다.
 - 글자 수 제한은 따로 없다. 본문 크기로만 막는다.
+- `item_name`과 `spec`의 `axis`, 문자열 `value`, `unit`에 NUL 문자(`\u0000`)가 있으면 `400`이다. NUL과 연도 `0000`은 새로 둔 제한이 아니다. 중앙 DB(PostgreSQL)가 저장할 수 없는 값이라 미리 거부한다. NUL을 지워서 받지 않는다.
 
 성공은 `202`다. `received`는 이번 요청에서 받은 신호 수다.
 
