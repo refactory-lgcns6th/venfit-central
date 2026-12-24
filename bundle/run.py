@@ -1,10 +1,11 @@
-"""`bundle` 명령: 전체 스냅샷을 만들어 서명하고 S3에 올린다.
+"""`bundle` 명령: 업체 정보 전체(vendor/full-vN.tar)를 만들고, 서명한 목록과 함께 S3에 올린다.
 
 manifest.json을 맨 마지막에 바꾼다. 그 전에 실패하면 고객사는 이전 묶음을 그대로 본다.
 """
 
 import hashlib
 import logging
+import tarfile
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,8 +15,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from psycopg import sql
 
-from bundle.manifest import BundleFile, ManifestError, build_payload, read_version, sign
-from bundle.tables import Table, Tables, TablesError, load_tables
+from bundle.manifest import ManifestError, build_payload, last_version, read_payload, sign
+from bundle.tables import Table, TablesError, load_tables
 from common.clients import LockedError, advisory_lock, aws_client, connect_db
 from common.config import Settings
 
@@ -56,49 +57,67 @@ def write_table(conn: psycopg.Connection, table: Table, path: Path) -> int:
     return count
 
 
-def _current_version(s3, bucket: str) -> int:
+def _current_payload(s3, bucket: str) -> dict:
     try:
         answer = s3.get_object(Bucket=bucket, Key=MANIFEST_KEY)
     except s3.exceptions.NoSuchKey:
-        return 0
-    return read_version(answer["Body"].read())
+        return {"bundle_version": 0, "schemas": [], "datasets": {}}
+    return read_payload(answer["Body"].read())
 
 
-def publish_snapshot(
-    conn: psycopg.Connection, s3, kms, *, bucket: str, key_id: str, tables: Tables
-) -> int:
-    """새 묶음 번호를 돌려준다. conn은 autocommit이어야 한다."""
+def write_vendor_tar(
+    conn: psycopg.Connection, tables: tuple[Table, ...], directory: Path
+) -> tuple[Path, str]:
+    """표마다 <표>.parquet을 만들어 압축하지 않은 tar 하나로 묶는다. (경로, sha256)을 돌려준다."""
+    path = directory / "vendor.tar"
+    total = 0
+    with conn.transaction(), tarfile.open(path, "w") as tar:
+        # 모든 테이블을 같은 시점으로 읽는다
+        conn.execute("set transaction isolation level repeatable read, read only")
+        for table in tables:
+            parquet = directory / f"{table.name}.parquet"
+            total += write_table(conn, table, parquet)
+            # 시각과 소유자를 적지 않는다. 내용이 같으면 sha256도 같아야 바뀌었는지 알 수 있다
+            entry = tarfile.TarInfo(parquet.name)
+            entry.size = parquet.stat().st_size
+            with parquet.open("rb") as file:
+                tar.addfile(entry, file)
+            parquet.unlink()
+    if not total:
+        raise BundleError("모든 테이블이 비어 있다")
+    with path.open("rb") as file:
+        return path, hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def publish_vendor(
+    conn: psycopg.Connection, s3, kms, *, bucket: str, key_id: str, tables: tuple[Table, ...]
+) -> int | None:
+    """업체 정보 전체를 새 버전으로 올린다. 새 묶음 번호를, 바뀐 것이 없으면 None을 돌려준다.
+
+    conn은 autocommit이어야 한다. 그래프, 임베딩, 스키마는 지금 목록에 있는 것을 그대로 둔다.
+    """
     with advisory_lock(conn, "bundle"), tempfile.TemporaryDirectory() as directory:
-        version = _current_version(s3, bucket) + 1
-        files: list[tuple[Path, BundleFile]] = []
-        with conn.transaction():
-            # 모든 테이블을 같은 시점으로 읽는다
-            conn.execute("set transaction isolation level repeatable read, read only")
-            for table in tables.tables:
-                path = Path(directory) / f"{table.name}.parquet"
-                rows = write_table(conn, table, path)
-                with path.open("rb") as file:
-                    digest = hashlib.file_digest(file, "sha256").hexdigest()
-                key = f"snapshots/{version:06d}/{path.name}"
-                size = path.stat().st_size
-                files.append((path, BundleFile(key, table.name, "upsert", rows, size, digest)))
-        if not any(entry.rows for _, entry in files):
-            raise BundleError("모든 테이블이 비어 있다")
+        current = _current_payload(s3, bucket)
+        path, digest = write_vendor_tar(conn, tables, Path(directory))
+        before = current["datasets"].get("vendor")
+        if before and not before["deltas"] and before["full"]["sha256"] == digest:
+            return None
 
+        version = last_version(before) + 1 if before else 1
+        full = {"version": version, "key": f"vendor/full-v{version}.tar", "sha256": digest}
+        bundle_version = current["bundle_version"] + 1
         payload = build_payload(
-            version=version,
-            previous_version=None,
-            mirror_schema=tables.mirror_schema,
-            files=[entry for _, entry in files],
+            bundle_version=bundle_version,
             created_at=datetime.now(UTC),
+            schemas=current["schemas"],
+            datasets=current["datasets"] | {"vendor": {"full": full, "deltas": []}},
         )
         manifest = sign(kms, key_id, payload)
-        for path, entry in files:
-            s3.upload_file(str(path), bucket, entry.key)
+        s3.upload_file(str(path), bucket, full["key"])
         s3.put_object(
             Bucket=bucket, Key=MANIFEST_KEY, Body=manifest, ContentType="application/json"
         )
-        return version
+        return bundle_version
 
 
 def run(settings: Settings) -> bool:
@@ -107,11 +126,11 @@ def run(settings: Settings) -> bool:
         return False
     try:
         tables = load_tables()
-        if not tables.tables:
+        if not tables:
             log.error("내보낼 테이블이 없다. bundle/tables.toml을 채운다")
             return False
         with connect_db(settings.db, autocommit=True) as conn:
-            version = publish_snapshot(
+            version = publish_vendor(
                 conn,
                 aws_client(settings, "s3"),
                 aws_client(settings, "kms"),
@@ -122,5 +141,8 @@ def run(settings: Settings) -> bool:
     except (BundleError, LockedError, ManifestError, TablesError) as error:
         log.error(str(error))
         return False
-    log.info("묶음을 올렸다", extra={"version": version, "tables": len(tables.tables)})
+    if version is None:
+        log.info("업체 정보가 바뀌지 않아 묶음을 새로 내지 않는다")
+    else:
+        log.info("묶음을 올렸다", extra={"version": version, "tables": len(tables)})
     return True
