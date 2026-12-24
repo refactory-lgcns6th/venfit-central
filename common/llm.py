@@ -1,6 +1,7 @@
 """Bedrock 호출 틀: 하루 상한, 같은 요청은 한 번만, 장애 때만 대체 모델.
 
-보내는 것은 공개 부품 스펙뿐이다. 고객사 정보와 개인정보는 넣지 않는다.
+LLM에 보내는 것은 공개 부품 스펙뿐이다. 임베딩에는 품목 정의와 고객사가 동의한 입고 품목명도 보낸다.
+그 밖의 고객사 정보와 개인정보는 넣지 않는다.
 요청 형식 출처: Bedrock 사용 설명서의 structured-output, 모델 카드(claude-haiku-5-5, gpt-6-luna),
 model-parameters-titan-embed-text
 """
