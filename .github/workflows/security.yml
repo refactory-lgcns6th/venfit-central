@@ -1,0 +1,12 @@
+name: security
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    uses: refactory-lgcns6th/.github/.github/workflows/security.yml@main
