@@ -1,28 +1,24 @@
-# 배포 묶음 목록(manifest) 형식 — 초안 v0
+# 배포 묶음 목록(manifest) 형식 — v2(작업 지시 v11)
 
-> 상태: **초안.** 데이터 담당과 확정하기 전이다. 확정하면 `v1`로 올리고, 그 뒤로는 고객사 동기화 작업이 깨지지 않게만 바꾼다.
-> 바탕: venfit-infra-central README "manifest 형식"의 필드(`version`, `created_at`, `files`, `deleted_count`, `key_id`, `signature`). 이 문서는 그 필드를 그대로 두고, 서명 범위와 확인 순서를 정한다.
+> 바탕: 작업 지시 v11과 venfit-infra-central README "manifest 형식 v2". 코드는 [`bundle/`](../bundle).
+> 지금 코드가 만드는 것은 `vendor` 전체(`full`)뿐이다. 아래 "지금 만드는 것"을 본다.
 
 ## 누가 쓰고 누가 읽나
 
 | 쪽 | 하는 일 |
 |---|---|
-| 중앙 묶음 작업(`bundle/`, Fargate) | Parquet 파일을 S3 `bundle` 버킷에 올리고, `manifest.json`을 만들어 KMS로 서명해 마지막에 올린다 |
-| 중앙 배포 API(`GET /manifest`) | 고객사 키를 확인하고 `manifest.json`의 5분짜리 서명 URL을 준다 |
-| 사내 동기화 작업(BE `mirror`) | manifest를 받아 서명을 확인하고, 파일을 받아 해시를 확인한 뒤 사내 DB에 한 번에 반영한다 |
+| 중앙 묶음 작업(`bundle/`, Fargate) | 파일을 S3 `bundle` 버킷에 올리고, `manifest.json`을 KMS로 서명해 마지막에 올린다 |
+| 중앙 배포 API | `GET /manifest`로 `manifest.json`을 그대로 주고, `GET /files?key=`로 목록에 있는 파일의 5분짜리 서명 URL을 준다([distribution-api.md](distribution-api.md)) |
+| 고객사 동기화 작업 | 서명을 확인하고, 새 버전의 파일만 받아 `sha256`을 확인한 뒤 반영한다 |
 
 ## 파일 모양
 
-`manifest.json`은 **봉투(envelope)** 하나다. 서명한 바이트를 그대로 `payload`에 담아, 받는 쪽이 JSON을 다시 직렬화하지 않고 확인할 수 있게 한다.
+목록은 `manifest.json` 하나다.
 
 ```json
 {
-  "format": "venfit-bundle-manifest",
-  "format_version": 0,
-  "payload": "<base64: 아래 payload JSON의 UTF-8 바이트>",
-  "key_id": "arn:aws:kms:ap-northeast-2:<계정>:key/<키 ID>",
-  "signing_algorithm": "ECDSA_SHA_256",
-  "signature": "<base64: payload 바이트의 SHA-256 다이제스트에 대한 KMS 서명(DER)>"
+  "payload": "<base64: 서명한 바이트 그대로>",
+  "signature": {"alg": "ECDSA_SHA_256", "key_id": "<KMS 키 ARN>", "value": "<base64: DER 서명>"}
 }
 ```
 
@@ -30,74 +26,83 @@
 
 ```json
 {
-  "version": 123,
-  "previous_version": 122,
-  "type": "delta",
-  "created_at": "2027-01-05T18:12:30Z",
-  "mirror_schema": "v3",
-  "files": [
-    {
-      "key": "deltas/000123/<테이블>.parquet",
-      "table": "<테이블>",
-      "kind": "upsert",
-      "rows": 1520,
-      "bytes": 482113,
-      "sha256": "<파일 SHA-256, 소문자 16진수 64자>"
+  "bundle_version": 12,
+  "created_at": "2027-01-11T18:00:00Z",
+  "schemas": [{"spec_type": "bolt", "key": "schema/bolt.json", "sha256": "..."}],
+  "datasets": {
+    "vendor": {
+      "full": {"version": 1, "key": "vendor/full-v1.tar", "sha256": "..."},
+      "deltas": [{"version": 2, "key": "vendor/delta-v2.tar", "sha256": "..."}]
     },
-    {
-      "key": "deltas/000123/<테이블>.tombstone.parquet",
-      "table": "<테이블>",
-      "kind": "delete",
-      "rows": 12,
-      "bytes": 2048,
-      "sha256": "<...>"
+    "graph": {
+      "full": {"version": 1, "key": "graph/base-v1.dump", "sha256": "...",
+               "labels": ["Part", "Spec"], "relationship_types": ["HAS_SPEC"],
+               "node_count": 8, "relationship_count": 3},
+      "deltas": [{"version": 2, "key": "graph/delta-v2.cypher", "sha256": "...",
+                  "node_count": 9, "relationship_count": 4}]
+    },
+    "term_embedding": {
+      "model_id": "amazon.titan-embed-text-v2:0", "dimension": 1024,
+      "full": {"version": 1, "key": "term_embedding/full-v1.parquet", "sha256": "..."},
+      "deltas": []
     }
-  ],
-  "deleted_count": 12
+  }
 }
 ```
 
-| 필드 | 뜻 | 비고 |
-|---|---|---|
-| `version` | 묶음 번호. 1부터 하나씩 늘어난다 | 기존 필드 |
-| `previous_version` | 이 변경분이 이어 붙는 번호. 스냅샷이면 `null` | 새로 제안 |
-| `type` | `snapshot`(전체) 또는 `delta`(변경분) | 새로 제안. CENTRAL README "스냅샷 + 변경분 + 폐기 통지" |
-| `created_at` | 만든 시각, ISO 8601 UTC | 기존 필드 |
-| `mirror_schema` | 사내 미러 테이블 구조 버전. 메타데이터 DB v3 기준이면 `v3` | 새로 제안 |
-| `files[].key` | S3 `bundle` 버킷 안 키. 변경분은 `deltas/<번호>/`, 스냅샷은 `snapshots/<번호>/` | 기존 필드. `deltas/`만 90일 뒤 지워진다(venfit-infra-central `s3.tf`) |
-| `files[].table` | 반영할 미러 테이블 이름 | 새로 제안. 이름은 메타데이터 DB v3에서 정한다 |
-| `files[].kind` | `upsert`(넣거나 바꿈) 또는 `delete`(폐기 통지) | 새로 제안 |
-| `files[].rows`, `bytes` | 행 수, 파일 크기 | 새로 제안. 받은 뒤 확인용 |
-| `files[].sha256` | 파일 해시 | 기존 필드 |
-| `deleted_count` | 이번 묶음에서 지운 건수 | 기존 필드 |
-| `key_id`, `signature` | 서명 키와 서명. 봉투로 옮겼다 | 기존 필드 |
+| 필드 | 뜻 |
+|---|---|
+| `bundle_version` | 묶음 번호(정수). 목록을 새로 낼 때마다 1씩 늘어난다 |
+| `created_at` | 만든 시각, ISO 8601 UTC |
+| `schemas[]` | 스펙별 스키마 파일. 없으면 빈 목록 |
+| `datasets.<이름>.full` | 전체 파일의 `version`(정수), `key`, `sha256`(소문자 16진수 64자) |
+| `datasets.<이름>.deltas[]` | 변경분. `full.version + 1`부터 빠짐없이 순서대로 |
+| `graph.full.labels`, `relationship_types` | 그래프에 있는 라벨과 관계 종류 전부(변경분에서 새로 생긴 것도 더한다) |
+| `graph.*.node_count`, `relationship_count` | 그 파일까지 적용한 뒤의 노드·관계 수 |
+| `term_embedding.model_id`, `dimension` | 임베딩 모델과 차원. 고객사 설정과 다르면 고객사가 받지 않는다. 변경분 없이 `full`을 통째로 바꾼다 |
 
-- payload JSON은 키를 정렬하고 공백 없이 직렬화한다(`sort_keys`, 구분자 `,` `:`). 받는 쪽은 다시 직렬화하지 않으므로 이 규칙은 만드는 쪽만 지키면 된다.
-- 넣지 않는 것: 고객사 정보, 개인정보(대표자 이름·전화번호·이메일), 홈페이지 원문. 파일 내용에도 넣지 않는다(CENTRAL README "데이터 원칙").
+- **데이터셋마다 버전이 따로 늘어난다.** 바뀌지 않은 데이터셋은 앞 목록의 값을 그대로 둔다.
+- 아직 한 번도 만들지 않은 데이터셋은 `datasets`에 넣지 않는다.
+
+| 파일 | 내용 |
+|---|---|
+| `vendor/full-vN.tar` | 업체 정보 전체. 압축하지 않은 tar 안에 표마다 `<표>.parquet` |
+| `vendor/delta-vN.tar` | v(N-1) → vN 변경분. `<표>.upsert.parquet`, `<표>.delete.parquet` |
+| `graph/base-vN.dump` | 기준 덤프(`neo4j-admin database dump neo4j`) |
+| `graph/delta-vN.cypher` | v(N-1) → vN 변경분. 한 줄에 한 문장 |
+| `term_embedding/full-vN.parquet` | 정의 임베딩 전체 |
+| `schema/<스펙 종류>.json` | 스펙별 스키마 |
+
+- 목록에 실어 낸 파일은 같은 이름으로 덮지 않는다. 파일을 모두 올린 뒤 `manifest.json`을 마지막에 바꾼다.
+- 넣지 않는 것: 고객사 정보, 개인정보(대표자 이름·전화번호·이메일), 홈페이지 원문.
 
 ## 서명
 
 - 키: KMS 비대칭 키 `ECC_NIST_P256`, 알고리즘 `ECDSA_SHA_256`(venfit-infra-central `kms.tf`). 수집 배치 역할만 `kms:Sign`을 할 수 있다.
-- 만드는 쪽: `digest = SHA-256(payload 바이트)` → KMS `Sign`(`MessageType = DIGEST`, `SigningAlgorithm = ECDSA_SHA_256`) → 돌려받은 DER 서명을 base64로 `signature`에 넣는다.
-  - 다이제스트로 서명하는 이유: KMS `Sign`의 원문 메시지는 크기 제한이 있어, 파일 목록이 길어지면 넘을 수 있다.
-- 공개 키: venfit-infra-central README "배포 묶음 서명"의 명령으로 받은 PEM을 사내 동기화 작업 설정에 넣는다. 키를 바꾸면 `key_id`로 어느 키인지 안다.
+- 만드는 쪽: `digest = SHA-256(payload 바이트)` → KMS `Sign`(`MessageType = DIGEST`) → 돌려받은 DER 서명을 base64로 `signature.value`에 넣는다. KMS는 원문을 4KB까지만 받아 다이제스트로 서명한다.
+- payload JSON은 키를 정렬하고 공백 없이 적는다. 받는 쪽은 JSON을 다시 만들지 않으므로 이 규칙에 기대지 않는다.
+- 공개 키: venfit-infra-central README "배포 묶음 서명"의 명령으로 받은 PEM을 고객사 설정에 넣는다.
 
-## 사내 동기화 작업이 확인하는 순서
+## 고객사 동기화 작업이 확인하는 순서
 
-1. `GET /manifest` → 서명 URL로 `manifest.json`을 받는다.
-2. `format`이 `venfit-bundle-manifest`이고 `format_version`을 아는지 본다. 모르면 멈춘다.
-3. `key_id`가 설정한 키인지 보고, `payload`를 base64로 풀어 공개 키로 서명을 확인한다. **틀리면 아무것도 반영하지 않는다.**
-4. `version`이 마지막으로 반영한 번호보다 큰지 본다. 같거나 작으면 멈춘다(되감기 방지).
-5. `type = delta`이면 `previous_version`이 마지막으로 반영한 번호와 같은지 본다. 다르면 스냅샷을 다시 받는다.
-6. `files`를 모두 받아 `sha256`과 `bytes`를 확인한다. 하나라도 틀리면 멈춘다.
-7. 한 트랜잭션으로 `upsert` → `delete` 순서로 반영하고, 반영한 `version`을 기록한다.
+1. `GET /manifest`를 받아 `alg`와 `key_id`가 설정값과 같은지 본다.
+2. `payload`를 base64로 푼 **바이트 그대로** 공개 키로 서명을 확인한다. 틀리면 아무것도 반영하지 않는다.
+3. `bundle_version`이 마지막으로 반영한 번호보다 작으면 멈춘다(되감기 방지).
+4. 데이터셋마다 저장해 둔 버전과 비교한다.
+   - `full.version`보다 작거나 처음이면 `full`을 받고, 이어서 `deltas`를 순서대로 받는다.
+   - 그렇지 않으면 저장해 둔 버전보다 큰 `deltas`만 순서대로 받는다.
+   - 그래프는 고객사 볼륨을 다시 채우는 순서가 따로 있다(venfit-deploy `apps/neo4j/README.md`).
+5. 파일마다 `GET /files?key=`로 주소를 받아 바로 내려받고 `sha256`을 확인한다. 하나라도 틀리면 멈춘다.
+6. 데이터셋 하나를 한 트랜잭션으로 반영하고 버전을 기록한다.
+
+## 지금 만드는 것
+
+- `bundle` 명령은 [`tables.toml`](../bundle/tables.toml)에 적은 표로 `vendor/full-vN.tar`를 만든다. 표가 비어 있어 지금은 실행하면 실패로 끝난다.
+- 내용이 앞 버전과 같으면 새 묶음을 내지 않는다.
+- 그래프, 임베딩, 스키마 파일을 만드는 코드는 아직 없다. 목록에 이미 있으면 그대로 둔다.
 
 ## 확인 필요
 
-- **파일 받는 길:** 지금 배포 API는 `manifest.json` 하나만 서명 URL로 준다(venfit-infra-central `lambda/distribution_api/handler.py`). Parquet 파일의 서명 URL을 줄 방법이 필요하다. 안:
-  - (가) `GET /manifest` 응답에 manifest의 `files[].key`마다 서명 URL을 함께 준다. API가 manifest를 읽어야 하므로 Lambda에 `bundle` 버킷 읽기가 필요하다.
-  - (나) `GET /files?key=...`를 더하고, manifest에 있는 키만 허락한다.
-- 미러 테이블 이름과 열(메타데이터 DB v3 중앙 14개 테이블 중 무엇을 배포하는지)
-- 스냅샷을 얼마나 자주 만들지, 변경분을 몇 개까지 보관할지(`deltas/`는 90일 뒤 삭제, `snapshots/`는 삭제 규칙이 없어 정해야 한다)
-- 용어집 버전을 manifest에 따로 적을지
-- 그래프 파일(`graph/`, `schema/`)을 `files`에 어떻게 적을지(`table`, `kind`가 맞지 않는다)
+- 업체 정보 표 이름과 열(메타데이터 DB의 중앙 테이블 중 무엇을 내보낼지)
+- 업체 정보 변경분(`vendor/delta-vN.tar`)을 만드는 방법과, 전체를 다시 낼 주기. 지금은 바뀔 때마다 전체를 낸다
+- 옛 파일을 지우는 규칙. 지금은 어느 경로도 저절로 지워지지 않는다

@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import tarfile
 import uuid
 from datetime import UTC, date, datetime
 
@@ -13,14 +14,13 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 from bundle import run as bundle
-from bundle.manifest import BundleFile, ManifestError, build_payload, read_version
-from bundle.run import BundleError, publish_snapshot
+from bundle.manifest import ManifestError, build_payload, last_version, read_payload, sign
+from bundle.run import BundleError, publish_vendor
 from bundle.tables import TablesError, load_tables
 from common.clients import aws_client, connect_db
 from common.config import load_settings
 
 TABLES = """
-mirror_schema = "v3"
 [[tables]]
 name = "suppliers"
 key = ["business_no"]
@@ -63,31 +63,56 @@ def test_rejects_wrong_tables(tmp_path, old, new):
         tables(tmp_path, TABLES.replace(old, new))
 
 
-def test_delta_payload_follows_contract():
+def entry(version, key="k"):
+    return {"version": version, "key": key, "sha256": "0"}
+
+
+def test_payload_follows_contract():
+    datasets = {"vendor": {"full": entry(1), "deltas": []}}
     payload = build_payload(
-        version=3,
-        previous_version=2,
-        mirror_schema="v3",
-        files=[
-            BundleFile("deltas/000003/a.parquet", "a", "upsert", 5, 10, "x"),
-            BundleFile("deltas/000003/a.tombstone.parquet", "a", "delete", 2, 10, "y"),
-        ],
+        bundle_version=3,
         created_at=datetime(2027, 1, 5, 18, 12, 30, 999, tzinfo=UTC),
+        schemas=[],
+        datasets=datasets,
     )
-    data = json.loads(payload)
-    assert (data["type"], data["deleted_count"]) == ("delta", 2)
-    assert data["created_at"] == "2027-01-05T18:12:30Z"
-    assert payload.startswith(b'{"created_at":"')
+    assert json.loads(payload) == {
+        "bundle_version": 3,
+        "created_at": "2027-01-05T18:12:30Z",
+        "schemas": [],
+        "datasets": datasets,
+    }
 
 
-@pytest.mark.parametrize("text", [b"", b"{}", b"[]", b'{"format":"x","format_version":0}'])
+def test_last_version_is_last_delta():
+    assert last_version({"full": entry(4), "deltas": []}) == 4
+    assert last_version({"full": entry(4), "deltas": [entry(5), entry(6)]}) == 6
+
+
+def envelope(payload):
+    return json.dumps({"payload": base64.b64encode(json.dumps(payload).encode()).decode()}).encode()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        b"",
+        b"{}",
+        b"[]",
+        b'{"payload":"%"}',
+        envelope({"version": 1, "files": []}),  # 옛 형식(v0)
+        envelope({"bundle_version": "1", "schemas": [], "datasets": {}}),
+        envelope({"bundle_version": 1, "schemas": {}, "datasets": {}}),
+        envelope({"bundle_version": 1, "schemas": [], "datasets": []}),
+        envelope({"bundle_version": 1, "schemas": [], "datasets": {"vendor": {"deltas": []}}}),
+    ],
+)
 def test_unreadable_manifest_stops(text):
     with pytest.raises(ManifestError):
-        read_version(text)
+        read_payload(text)
 
 
 def test_command_fails_without_tables(monkeypatch, tmp_path, env):
-    empty = tables(tmp_path, 'mirror_schema = "v3"\ntables = []')
+    empty = tables(tmp_path, "tables = []")
     monkeypatch.setattr(bundle, "load_tables", lambda: empty)
     assert bundle.run(load_settings(env)) is False
 
@@ -136,31 +161,49 @@ class DigestKms:
         return {"KeyId": KeyId, "Signature": self._key.sign(Message, algorithm)}
 
 
+def current(s3, bucket):
+    return read_payload(read(s3, bucket, "manifest.json"))
+
+
+def open_tar(body):
+    with tarfile.open(fileobj=io.BytesIO(body), mode="r:") as tar:  # r: = 압축하지 않은 tar만
+        return {
+            m.name: pq.read_table(io.BytesIO(tar.extractfile(m).read())) for m in tar.getmembers()
+        }
+
+
 @pytest.mark.services
-def test_customer_can_verify_and_read_snapshot(target):
+def test_customer_can_verify_and_read_vendor(target):
     conn, s3, _, options = target
     kms = DigestKms()
-    assert publish_snapshot(conn, s3, kms, **options) == 1
+    assert publish_vendor(conn, s3, kms, **options) == 1
 
-    envelope = json.loads(read(s3, options["bucket"], "manifest.json"))
-    assert envelope["key_id"] == options["key_id"]
-    payload = base64.b64decode(envelope["payload"])
-    signature = base64.b64decode(envelope["signature"])
+    manifest = json.loads(read(s3, options["bucket"], "manifest.json"))
+    assert set(manifest) == {"payload", "signature"}
+    signature = manifest["signature"]
+    assert (signature["alg"], signature["key_id"]) == ("ECDSA_SHA_256", options["key_id"])
+    payload, value = base64.b64decode(manifest["payload"]), base64.b64decode(signature["value"])
     # 고객사가 하는 확인: 공개 키와 payload 원문만 쓴다
-    kms.public_key.verify(signature, payload, ec.ECDSA(hashes.SHA256()))
+    kms.public_key.verify(value, payload, ec.ECDSA(hashes.SHA256()))
     with pytest.raises(InvalidSignature):
-        changed = payload.replace(b'"version":1', b'"version":2')
-        kms.public_key.verify(signature, changed, ec.ECDSA(hashes.SHA256()))
+        changed = payload.replace(b'"bundle_version":1', b'"bundle_version":2')
+        kms.public_key.verify(value, changed, ec.ECDSA(hashes.SHA256()))
 
     data = json.loads(payload)
-    assert (data["version"], data["previous_version"], data["type"]) == (1, None, "snapshot")
-    assert [(f["table"], f["rows"]) for f in data["files"]] == [("suppliers", 2), ("items", 0)]
-    for entry in data["files"]:
-        body = read(s3, options["bucket"], entry["key"])
-        assert (len(body), hashlib.sha256(body).hexdigest()) == (entry["bytes"], entry["sha256"])
+    vendor = data["datasets"].pop("vendor")
+    assert (data["bundle_version"], data["schemas"], data["datasets"]) == (1, [], {})
+    assert vendor["deltas"] == []
+    body = read(s3, options["bucket"], "vendor/full-v1.tar")
+    assert vendor["full"] == {
+        "version": 1,
+        "key": "vendor/full-v1.tar",
+        "sha256": hashlib.sha256(body).hexdigest(),
+    }
+    files = open_tar(body)
+    assert list(files) == ["suppliers.parquet", "items.parquet"]
+    assert files["items.parquet"].num_rows == 0
     # 설정에 없는 열(대표자 이름)은 나가지 않고, key 순서로 들어 있다
-    suppliers = pq.read_table(io.BytesIO(read(s3, options["bucket"], data["files"][0]["key"])))
-    assert suppliers.to_pylist() == [
+    assert files["suppliers.parquet"].to_pylist() == [
         {"business_no": "1", "workers": 30, "opened": None, "updated_at": None},
         {
             "business_no": "2",
@@ -172,21 +215,53 @@ def test_customer_can_verify_and_read_snapshot(target):
 
 
 @pytest.mark.services
+def test_unchanged_vendor_is_not_published_again(target):
+    conn, s3, kms, options = target
+    publish_vendor(conn, s3, kms, **options)
+    before = read(s3, options["bucket"], "manifest.json")
+    assert publish_vendor(conn, s3, kms, **options) is None
+    assert read(s3, options["bucket"], "manifest.json") == before
+
+
+@pytest.mark.services
+def test_other_datasets_stay_and_versions_are_separate(target):
+    conn, s3, kms, options = target
+    schemas = [{"spec_type": "bolt", "key": "schema/bolt.json", "sha256": "0"}]
+    graph = {"full": entry(1, "graph/base-v1.dump"), "deltas": [entry(2, "graph/delta-v2.cypher")]}
+    vendor = {"full": entry(4, "vendor/full-v4.tar"), "deltas": [entry(5, "vendor/delta-v5.tar")]}
+    payload = build_payload(
+        bundle_version=12,
+        created_at=datetime.now(UTC),
+        schemas=schemas,
+        datasets={"graph": graph, "vendor": vendor},
+    )
+    body = sign(kms, options["key_id"], payload)
+    s3.put_object(Bucket=options["bucket"], Key="manifest.json", Body=body)
+
+    assert publish_vendor(conn, s3, kms, **options) == 13
+    data = current(s3, options["bucket"])
+    assert (data["bundle_version"], data["schemas"]) == (13, schemas)
+    assert data["datasets"]["graph"] == graph
+    assert data["datasets"]["vendor"]["full"]["key"] == "vendor/full-v6.tar"
+    assert data["datasets"]["vendor"]["deltas"] == []
+
+
+@pytest.mark.services
 def test_failure_keeps_previous_manifest(target):
     conn, s3, kms, options = target
-    publish_snapshot(conn, s3, kms, **options)
+    publish_vendor(conn, s3, kms, **options)
     before = read(s3, options["bucket"], "manifest.json")
 
     conn.execute("insert into suppliers values (null)")
     with pytest.raises(BundleError, match="suppliers"):
-        publish_snapshot(conn, s3, kms, **options)
+        publish_vendor(conn, s3, kms, **options)
     conn.execute("delete from suppliers")
     with pytest.raises(BundleError, match="비어"):
-        publish_snapshot(conn, s3, kms, **options)
+        publish_vendor(conn, s3, kms, **options)
     assert read(s3, options["bucket"], "manifest.json") == before
 
     conn.execute("insert into suppliers values ('3')")
-    assert publish_snapshot(conn, s3, kms, **options) == 2
+    assert publish_vendor(conn, s3, kms, **options) == 2
 
 
 @pytest.mark.services
@@ -194,6 +269,6 @@ def test_large_table_is_read_in_batches(target, monkeypatch):
     conn, s3, kms, options = target
     monkeypatch.setattr(bundle, "ROWS_PER_BATCH", 7)
     conn.execute("insert into items select generate_series(1, 50)")
-    publish_snapshot(conn, s3, kms, **options)
-    body = read(s3, options["bucket"], "snapshots/000001/items.parquet")
-    assert pq.read_table(io.BytesIO(body))["id"].to_pylist() == list(range(1, 51))
+    publish_vendor(conn, s3, kms, **options)
+    files = open_tar(read(s3, options["bucket"], "vendor/full-v1.tar"))
+    assert files["items.parquet"]["id"].to_pylist() == list(range(1, 51))

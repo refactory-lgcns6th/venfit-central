@@ -31,12 +31,6 @@ class Table:
     schema: pa.Schema
 
 
-@dataclass(frozen=True)
-class Tables:
-    mirror_schema: str
-    tables: tuple[Table, ...]
-
-
 def _table(data: dict) -> Table:
     name, key, columns = data.get("name"), data.get("key"), data.get("columns")
     if set(data) != {"name", "key", "columns"} or not isinstance(columns, dict):
@@ -53,9 +47,9 @@ def _table(data: dict) -> Table:
     return Table(name, tuple(key), schema)
 
 
-def load_tables(path: Path = TABLES_FILE) -> Tables:
+def load_tables(path: Path = TABLES_FILE) -> tuple[Table, ...]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     tables = tuple(_table(t) for t in data["tables"])
     if len({t.name for t in tables}) != len(tables):
         raise TablesError("같은 테이블을 두 번 적었다")
-    return Tables(data["mirror_schema"], tables)
+    return tables
