@@ -4,7 +4,6 @@
 !uv.lock
 !common
 !collector
-!glossary
 !bundle
 !migrations
 **/__pycache__

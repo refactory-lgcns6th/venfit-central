@@ -4,15 +4,15 @@
 
 ## 이 레포
 
-벤핏 중앙 서버 앱(벤핏 소유 AWS 계정). 업체·부품 데이터 수집과 정리, 용어집, 서명한 배포 묶음, 배포 API, 중앙 DB 마이그레이션을 맡음. AWS 자원은 venfit-infra-central이 만듦.
+벤핏 중앙 서버 앱(벤핏 소유 AWS 계정). 업체·부품 데이터 수집과 정리, 품목 표현과 정의 임베딩, 서명한 배포 묶음, 배포 API, 중앙 DB 마이그레이션을 맡음. AWS 자원은 venfit-infra-central이 만듦.
 
 - 검사: `uv run ruff check`, `uv run ruff format --check`, `uv run pytest`. PR에서도 같은 검사가 돎. DB·AWS 대용 서버 시험은 `uv run --env-file .env pytest -m services`.
-- 고객사 정보(요청 문장·견적·단가·거래 이력)는 받지 않음. 대표자 이름·전화번호·이메일 같은 개인정보는 배포 묶음에 넣지 않음.
+- 고객사 정보(요청 문장·견적·단가·거래 이력)는 받지 않음. 관리자가 동의한 입고 신호 다섯 필드만 예외. 대표자 이름·전화번호·이메일 같은 개인정보는 배포 묶음에 넣지 않음.
 - 배포 API와 배포 묶음 형식은 `contracts/`가 기준. 바꾸려면 계약 변경 이슈로 고객사 동기화 작업(백엔드)·인프라 담당 OK를 받음.
 - 병합만으로는 AWS에 올라가지 않음. 올리는 일은 사람이 Actions의 `deploy` 워크플로로 함.
 - 아래 "공통 구현 규칙" 중 고객사 클러스터 전용 항목(IRSA·Valkey·Aurora·NetworkPolicy·Jenkins)은 해당하지 않음. 비밀 값은 실행할 때 Secrets Manager에서 받음.
 - 중앙은 배치(ECS Fargate)와 배포 API(Lambda)라 `/healthz`·`/readyz`·SIGTERM 항목도 해당하지 않음. `contracts/`에 없는 상태 확인 경로를 새로 만들지 않음.
-- 배포 API의 중복 처리는 `contracts/distribution-api.md`를 따름(같은 신호는 한 번만 저장). `Idempotency-Key`를 필수로 만들지 않음.
+- 배포 API의 중복 처리는 `contracts/distribution-api.md`를 따름. 신호는 요청마다 저장하고 중복은 배치가 집계할 때 없앰. 동의는 `request_id`로 한 번만 저장함. `Idempotency-Key`를 필수로 만들지 않음.
 - 셀프 머지 레포. 아래 작업 순서 4~8번 대신, PR을 draft 없이 바로 올리고 셀프 리뷰·리뷰 승인 없이 검사가 통과하면 작성자가 머지함.
 
 ## 작업 순서

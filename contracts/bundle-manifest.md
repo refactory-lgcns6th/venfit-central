@@ -1,4 +1,4 @@
-# 배포 묶음 목록(manifest) 형식 — v2(작업 지시 v11)
+# 배포 묶음 목록(manifest) 형식 — v2
 
 > 바탕: 작업 지시 v11과 venfit-infra-central README "manifest 형식 v2". 코드는 [`bundle/`](../bundle).
 > 지금 코드가 만드는 것은 `vendor` 전체(`full`)뿐이다. 아래 "지금 만드는 것"을 본다.
@@ -59,22 +59,33 @@
 | `datasets.<이름>.deltas[]` | 변경분. `full.version + 1`부터 빠짐없이 순서대로 |
 | `graph.full.labels`, `relationship_types` | 그래프에 있는 라벨과 관계 종류 전부(변경분에서 새로 생긴 것도 더한다) |
 | `graph.*.node_count`, `relationship_count` | 그 파일까지 적용한 뒤의 노드·관계 수 |
-| `term_embedding.model_id`, `dimension` | 임베딩 모델과 차원. 고객사 설정과 다르면 고객사가 받지 않는다. 변경분 없이 `full`을 통째로 바꾼다 |
+| `term_embedding.model_id`, `dimension` | 임베딩 모델과 차원. 고객사 설정과 다르면 고객사가 받지 않는다. 변경분 없이 `full`을 통째로 바꾼다. 정의, 모델, 차원 가운데 하나라도 바뀌면 `full`을 새로 낸다 |
 
 - **데이터셋마다 버전이 따로 늘어난다.** 바뀌지 않은 데이터셋은 앞 목록의 값을 그대로 둔다.
 - 아직 한 번도 만들지 않은 데이터셋은 `datasets`에 넣지 않는다.
 
 | 파일 | 내용 |
 |---|---|
-| `vendor/full-vN.tar` | 업체 정보 전체. 압축하지 않은 tar 안에 표마다 `<표>.parquet` |
-| `vendor/delta-vN.tar` | v(N-1) → vN 변경분. `<표>.upsert.parquet`, `<표>.delete.parquet` |
+| `vendor/full-vN.tar` | 업체 정보 전체. 압축하지 않은 tar 안에 표마다 `<표>.parquet`(모든 열) |
+| `vendor/delta-vN.tar` | v(N-1) → vN 변경분. `<표>.upsert.parquet`(모든 열), `<표>.delete.parquet`(기본 키만) |
 | `graph/base-vN.dump` | 기준 덤프(`neo4j-admin database dump neo4j`) |
 | `graph/delta-vN.cypher` | v(N-1) → vN 변경분. 한 줄에 한 문장 |
-| `term_embedding/full-vN.parquet` | 정의 임베딩 전체 |
+| `term_embedding/full-vN.parquet` | 정의 임베딩 전체. 열은 `term_id`, `vector`(float32 목록) |
 | `schema/<스펙 종류>.json` | 스펙별 스키마 |
 
 - 목록에 실어 낸 파일은 같은 이름으로 덮지 않는다. 파일을 모두 올린 뒤 `manifest.json`을 마지막에 바꾼다.
-- 넣지 않는 것: 고객사 정보, 개인정보(대표자 이름·전화번호·이메일), 홈페이지 원문.
+- 넣지 않는 것: 고객사 정보(고객사가 보낸 품목명 원문, 고객사 가명, 고객사 수, 기준 월 포함), 개인정보(대표자 이름·전화번호·이메일), 홈페이지 원문.
+
+### 업체 파일의 표
+
+DB v5.5 `c02_wire`의 18개 표, 98개 컬럼이다.
+
+`source`, `listing`, `product`, `listing_item`, `evidence`, `graph_schema_version`, `product_spec`, `expression`, `vendor`, `business_registration`, `business_status`, `source_vendor`, `site`, `supply_relation`, `site_capability`, `certification`, `financial_record`, `supply_summary`
+
+`supply_summary`는 고객사 신호를 모은 결과다.
+
+- 현재 동의한 서로 다른 고객사가 3곳 이상일 때만 넣는다. 사람의 공개 승인은 없다. 3곳 미만이 되면 다음 변경분의 `supply_summary.delete.parquet`으로 지운다.
+- 품목명은 중앙이 정한 공개 품목명이다.
 
 ## 서명
 
@@ -91,6 +102,7 @@
 4. 데이터셋마다 저장해 둔 버전과 비교한다.
    - `full.version`보다 작거나 처음이면 `full`을 받고, 이어서 `deltas`를 순서대로 받는다.
    - 그렇지 않으면 저장해 둔 버전보다 큰 `deltas`만 순서대로 받는다.
+   - 임베딩처럼 `deltas`가 비어 있어도 `full.version`이 더 높으면 받는다.
    - 그래프는 고객사 볼륨을 다시 채우는 순서가 따로 있다(venfit-deploy `apps/neo4j/README.md`).
 5. 파일마다 `GET /files?key=`로 주소를 받아 바로 내려받고 `sha256`을 확인한다. 하나라도 틀리면 멈춘다.
 6. 데이터셋 하나를 한 트랜잭션으로 반영하고 버전을 기록한다.
@@ -103,6 +115,6 @@
 
 ## 확인 필요
 
-- 업체 정보 표 이름과 열(메타데이터 DB의 중앙 테이블 중 무엇을 내보낼지)
+- 업체 정보 표의 컬럼 이름과 형식(DDL을 기다린다)
 - 업체 정보 변경분(`vendor/delta-vN.tar`)을 만드는 방법과, 전체를 다시 낼 주기. 지금은 바뀔 때마다 전체를 낸다
 - 옛 파일을 지우는 규칙. 지금은 어느 경로도 저절로 지워지지 않는다
