@@ -20,9 +20,11 @@
 2. 브랜치 이름은 `종류/이슈번호/내용`. 내용은 영어 소문자·숫자·하이픈(`-`)만 씀. 예: `feat/12/login-api`
    - 종류: `feat` `fix` `infra` `docs` `test` `refactor` `chore` `style`
 3. 커밋 메시지는 `종류 : 내용`. 콜론 앞뒤를 띄움.
-4. PR 제목은 이슈 제목과 같게 `종류 : [영역] 내용`. 본문은 org PR 템플릿 항목을 모두 채우고 `Closes #이슈번호`를 적음.
-5. 커밋·PR·댓글에 `Co-Authored-By`, `Generated with` 같은 자동 서명을 넣지 않음.
-6. PR을 올리기 전에 자기 에이전트로 셀프 리뷰를 돌리고(예: Claude Code `/code-review`, Codex CLI `/review`) 지적을 반영함. 머지 전에는 최신 `main`을 반영하고, 검사 통과와 리뷰 승인 1명을 받음.
+4. PR은 draft로 만듦. 제목은 이슈 제목과 같게 `종류 : [영역] 내용`. 본문은 org PR 템플릿 항목을 모두 채우고 `Closes #이슈번호`를 적음.
+5. draft 상태에서 자기 에이전트로 셀프 리뷰를 돌리고(예: Claude Code `/code-review`, Codex CLI `/review`) 지적을 반영함. 고칠 게 남으면 개발로 돌아감.
+6. 셀프 리뷰가 끝나면 Ready for review로 바꾸고, 검사 통과를 확인한 뒤 리뷰어를 지정함(`CODEOWNERS`가 있으면 자동 지정).
+7. 리뷰 지적은 고쳐서 다시 push함. 승인 1명을 받으면 작성자가 최신 `main`을 반영하고 머지함.
+8. 커밋·PR·댓글에 `Co-Authored-By`, `Generated with` 같은 자동 서명을 넣지 않음.
 
 PR 형식은 `pr-rules` 검사가 확인하며, 통과하지 않으면 머지되지 않음.
 
