@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import pytest
+import requests
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
@@ -152,8 +153,14 @@ def test_removed_key_stops_working_after_cache_expires(api, monkeypatch):
     assert call(api, "GET", "/manifest")[0] == 401
 
 
-def test_manifest_is_returned_as_signed(api):
-    assert call(api, "GET", "/manifest") == (200, MANIFEST)
+def test_manifest_url_points_to_signed_manifest(api):
+    status, body = call(api, "GET", "/manifest")
+    assert (status, set(body), body["expires_in"]) == (200, {"manifest_url", "expires_in"}, 300)
+    url = urlsplit(body["manifest_url"])
+    assert url.netloc == f"{BUCKET}.s3.ap-northeast-2.amazonaws.com"
+    assert url.path == "/manifest.json"
+    assert parse_qs(url.query)["X-Amz-Expires"] == ["300"]
+    assert requests.get(body["manifest_url"], timeout=5).json() == MANIFEST
 
 
 @pytest.mark.parametrize("code", ["NoSuchKey", "AccessDenied"])

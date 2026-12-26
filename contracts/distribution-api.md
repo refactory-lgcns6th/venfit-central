@@ -14,7 +14,7 @@
 | `400` | `invalid json` | 본문을 JSON으로 읽을 수 없다 | 아니요. 본문을 고친다 |
 | `400` | `rejected` | 신호나 동의 검사에 걸렸다. **아무것도 저장하지 않았다** | 아니요. `reason`을 보고 고친다 |
 | `401` | `unauthorized` | 고객사 ID나 키가 틀리다 | 아니요 |
-| `403` | `forbidden` | `GET /files`의 `key`가 없거나 지금 목록에 없다 | 아니요. `GET /manifest`를 다시 받아 그 안의 `key`를 쓴다 |
+| `403` | `forbidden` | `GET /files`의 `key`가 없거나 지금 목록에 없다 | 아니요. `GET /manifest`를 다시 불러 새 목록의 `key`를 쓴다 |
 | `404` | `no bundle` | `GET /manifest`: 아직 낸 묶음이 없다 | 다음 동기화 때 |
 | `404` | `not found` | 없는 경로나 메서드 | 아니요 |
 | `409` | `conflict` | `POST /signals/consent`: 같은 `request_id`로 다른 내용이 이미 있다 | 아니요. 새 `request_id`를 쓴다 |
@@ -23,13 +23,14 @@
 
 ## `GET /manifest`
 
-최신 묶음 목록(`manifest.json`)을 그대로 준다. 형식과 확인 순서는 [bundle-manifest.md](bundle-manifest.md)에 있다.
+최신 묶음 목록(`manifest.json`)을 받을 S3 서명 URL을 준다. 팀 API 명세의 C-01이다.
 
 ```json
-{"payload": "<base64>", "signature": {"alg": "ECDSA_SHA_256", "key_id": "<KMS 키 ARN>", "value": "<base64>"}}
+{"manifest_url": "https://<버킷>.s3.ap-northeast-2.amazonaws.com/manifest.json?...", "expires_in": 300}
 ```
 
-- 고객사는 `payload`를 base64로 푼 바이트 그대로 서명을 확인한다.
+- `manifest_url`에서 받은 파일의 형식과 확인 순서는 [bundle-manifest.md](bundle-manifest.md)에 있다. S3에 요청할 때 `x-customer-*` 헤더는 보내지 않는다.
+- `expires_in`은 초다. 지나면 다시 부른다. 주소를 저장하거나 로그에 남기지 않는다.
 
 ## `GET /files?key=<키>`
 
