@@ -127,11 +127,17 @@ def _read_manifest():
     return json.loads(body)
 
 
+def _signed_url(key):
+    return s3.generate_presigned_url(
+        "get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=TTL
+    )
+
+
 def _get_manifest():
-    manifest = _read_manifest()
-    if manifest is None:
+    # 없는 파일의 주소를 주면 고객사는 S3의 403만 본다. 먼저 읽어 보고 없으면 404로 알린다
+    if _read_manifest() is None:
         return _resp(404, {"error": "no bundle"})
-    return _resp(200, {"payload": manifest["payload"], "signature": manifest["signature"]})
+    return _resp(200, {"manifest_url": _signed_url("manifest.json"), "expires_in": TTL})
 
 
 def _listed_keys(manifest):
@@ -148,10 +154,7 @@ def _get_file(event):
     manifest = _read_manifest() if key else None
     if manifest is None or key not in _listed_keys(manifest):
         return _resp(403, {"error": "forbidden"})
-    url = s3.generate_presigned_url(
-        "get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=TTL
-    )
-    return _resp(200, {"file_url": url, "expires_in": TTL})
+    return _resp(200, {"file_url": _signed_url(key), "expires_in": TTL})
 
 
 def _forbidden_keys(value):

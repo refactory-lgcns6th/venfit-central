@@ -8,7 +8,7 @@
 | 쪽 | 하는 일 |
 |---|---|
 | 중앙 묶음 작업(`bundle/`, Fargate) | 파일을 S3 `bundle` 버킷에 올리고, `manifest.json`을 KMS로 서명해 마지막에 올린다 |
-| 중앙 배포 API | `GET /manifest`로 `manifest.json`을 그대로 주고, `GET /files?key=`로 목록에 있는 파일의 5분짜리 서명 URL을 준다([distribution-api.md](distribution-api.md)) |
+| 중앙 배포 API | `GET /manifest`로 `manifest.json`의, `GET /files?key=`로 목록에 있는 파일의 5분짜리 서명 URL을 준다([distribution-api.md](distribution-api.md)) |
 | 고객사 동기화 작업 | 서명을 확인하고, 새 버전의 파일만 받아 `sha256`을 확인한 뒤 반영한다 |
 
 ## 파일 모양
@@ -96,7 +96,7 @@
 
 ## 고객사 동기화 작업이 확인하는 순서
 
-1. `GET /manifest`를 받아 `alg`와 `key_id`가 설정값과 같은지 본다.
+1. `GET /manifest`가 준 `manifest_url`에서 `manifest.json`을 받아 `alg`와 `key_id`가 설정값과 같은지 본다.
 2. `payload`를 base64로 푼 **바이트 그대로** 공개 키로 서명을 확인한다. 틀리면 아무것도 반영하지 않는다.
 3. `bundle_version`이 마지막으로 반영한 번호보다 작으면 멈춘다(되감기 방지).
 4. 데이터셋마다 저장해 둔 버전과 비교한다.
