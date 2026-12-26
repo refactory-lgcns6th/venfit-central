@@ -9,6 +9,8 @@ permissions: {}
 jobs:
   pr-rules:
     name: pr-rules
+    permissions:
+      issues: read
     runs-on: ubuntu-latest
     steps:
       - name: 브랜치 · 제목 · 본문 형식 확인
@@ -31,3 +33,7 @@ jobs:
               || { echo "::error::PR 본문에 템플릿 항목이 빠졌습니다: $h"; fail=1; }
           done
           exit $fail
+
+      - name: 말투와 연결된 이슈 형식 확인
+        if: ${{ !cancelled() }}
+        uses: refactory-lgcns6th/.github/.github/actions/writing@main # nosemgrep: github-actions-mutable-action-tag
