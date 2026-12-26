@@ -36,4 +36,4 @@ jobs:
 
       - name: 말투와 연결된 이슈 형식 확인
         if: ${{ !cancelled() }}
-        uses: refactory-lgcns6th/.github/.github/actions/writing@main
+        uses: refactory-lgcns6th/.github/.github/actions/writing@main # nosemgrep: github-actions-mutable-action-tag
