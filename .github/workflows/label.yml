@@ -1,0 +1,21 @@
+name: 라벨
+
+on:
+  issues:
+    types: [opened, edited]
+  pull_request:
+    types: [opened, edited]
+
+permissions: {}
+
+jobs:
+  label:
+    # 본문만 고쳤을 때는 돌지 않음
+    if: ${{ github.event.action == 'opened' || github.event.changes.title }}
+    permissions:
+      issues: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: refactory-lgcns6th/.github/.github/actions/label@main # nosemgrep: github-actions-mutable-action-tag
