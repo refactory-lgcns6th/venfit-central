@@ -67,6 +67,15 @@ def _current_payload(s3, bucket: str) -> dict:
     return read_payload(answer["Body"].read())
 
 
+def add_parquet(tar: tarfile.TarFile, parquet: Path) -> None:
+    # 시각과 소유자를 적지 않는다. 내용이 같으면 sha256도 같아야 바뀌었는지 알 수 있다
+    entry = tarfile.TarInfo(parquet.name)
+    entry.size = parquet.stat().st_size
+    with parquet.open("rb") as file:
+        tar.addfile(entry, file)
+    parquet.unlink()
+
+
 def write_vendor_tar(
     conn: psycopg.Connection, tables: tuple[Table, ...], directory: Path
 ) -> tuple[Path, str]:
@@ -79,12 +88,7 @@ def write_vendor_tar(
         for table in tables:
             parquet = directory / f"{table.name}.parquet"
             total += write_table(conn, table, parquet)
-            # 시각과 소유자를 적지 않는다. 내용이 같으면 sha256도 같아야 바뀌었는지 알 수 있다
-            entry = tarfile.TarInfo(parquet.name)
-            entry.size = parquet.stat().st_size
-            with parquet.open("rb") as file:
-                tar.addfile(entry, file)
-            parquet.unlink()
+            add_parquet(tar, parquet)
     if not total:
         raise BundleError("모든 테이블이 비어 있다")
     with path.open("rb") as file:
