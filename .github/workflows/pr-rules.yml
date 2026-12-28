@@ -10,7 +10,9 @@ jobs:
   pr-rules:
     name: pr-rules
     permissions:
+      contents: read
       issues: read
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - name: 브랜치 · 제목 · 본문 형식 확인
@@ -37,3 +39,9 @@ jobs:
       - name: 말투와 연결된 이슈 형식 확인
         if: ${{ !cancelled() }}
         uses: refactory-lgcns6th/.github/.github/actions/writing@main # nosemgrep: github-actions-mutable-action-tag
+
+      - name: 기준 문서와 API 명세 확인
+        if: ${{ !cancelled() }}
+        uses: refactory-lgcns6th/.github/.github/actions/docs@main # nosemgrep: github-actions-mutable-action-tag
+        with:
+          token: ${{ secrets.DOCS_READ_TOKEN }} # venfit-docs 읽기 전용
