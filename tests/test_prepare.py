@@ -86,6 +86,7 @@ def test_exact_evidence_list(connection, locations):
         " \ufeff ",
         '{"review":"private"}',
         '{"role_review":{"memo":"private"}}',
+        '{"items":[{"ReViEw_MeMo":"private"}]}',
         '{"items":[{"ReViEwS":["private"]}]}',
         '[{"nested":{"FACTS":[]}}]',
         '\ufeff{"review":0}',

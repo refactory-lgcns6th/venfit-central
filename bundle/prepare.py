@@ -26,7 +26,10 @@ def _valid_key(name: str, key: int | str) -> bool:
 
 def _check_fields(pairs):
     # 중첩 객체와 중복 키도 변환 전에 확인한다.
-    if any(key.casefold() in {"facts", "review", "reviews", "role_review"} for key, _ in pairs):
+    if any(
+        key.casefold() in {"facts", "review", "reviews", "role_review", "review_memo"}
+        for key, _ in pairs
+    ):
         raise ValueError("근거 위치에 내부 검토 항목이 있다")
 
 
@@ -80,7 +83,7 @@ def prepare_approved(
     with advisory_lock(conn, "bundle"), conn.transaction():
         conn.execute("set transaction isolation level repeatable read")
         conn.execute("select c02_stage.refresh_approved(%s)", (Jsonb(ids),))
-        # 같은 PK라도 검토 이후 원장 값이 바뀌었으면 교체 전체를 되돌린다.
+        # 승인 후 근거 위치가 바뀌었으면 교체 전체를 되돌린다.
         for key, locator in conn.execute("select evidence_id, locator from c02_stage.evidence"):
             if approved_locators.get(key) != locator:
                 raise ValueError("근거 위치가 승인한 내용과 다르다")
