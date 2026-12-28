@@ -24,6 +24,7 @@
 
 ```
 common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 마이그레이션 실행, LLM 호출 틀, 로그, 재시도, 명령(cli)
+ingest/        쇼핑몰 B 1구간 오프라인 인수와 L0 입력 생성 (로컬 전용, 실행 방법은 ingest/README.md)
 collector/     수집 공통 부품(가져오기, 원문 저장, 사업자번호 확인). (예정) 출처별 수집, 국세청 확인, 규칙 추출
 bundle/        배포 묶음 만들기 + 서명. 내보낼 표 18개는 tables.toml. (예정) 변경분, 그래프, 임베딩
 api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md

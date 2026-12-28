@@ -5,3 +5,20 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# 오프라인 인수 자료는 저장소 밖에 보관
+/raw_data/
+/integrated_data/
+/pipeline_work/
+/private_b_intake_*/
+AC35_B_*/
+results_ac35/
+stages_ac35/
+.ingest-*/
+Venfit_*.zip
+미배정후보_*.csv
+*.part
+/ingest/*.csv
+/ingest/*.json
+/ingest/objects/
+/ingest/reports/
