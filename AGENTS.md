@@ -13,7 +13,7 @@
 - 아래 "공통 구현 규칙" 중 고객사 클러스터 전용 항목(IRSA·Valkey·Aurora·NetworkPolicy·Jenkins)은 해당하지 않음. 비밀 값은 실행할 때 Secrets Manager에서 받음.
 - 중앙은 배치(ECS Fargate)와 배포 API(Lambda)라 `/healthz`·`/readyz`·SIGTERM 항목도 해당하지 않음. `contracts/`에 없는 상태 확인 경로를 새로 만들지 않음.
 - 배포 API의 중복 처리는 `contracts/distribution-api.md`를 따름. 신호는 요청마다 저장하고 중복은 배치가 집계할 때 없앰. 동의는 `request_id`로 한 번만 저장함. `Idempotency-Key`를 필수로 만들지 않음.
-- 셀프 머지 레포. 아래 작업 순서 4~8번 대신, PR을 draft 없이 바로 올리고 셀프 리뷰·리뷰 승인 없이 검사가 통과하면 작성자가 머지함.
+- 셀프 머지 레포. 아래 작업 순서 4~8번 대신, PR을 draft 없이 바로 올리고 셀프 리뷰·리뷰 승인 없이 검사가 통과하면 작성자가 머지함. "기준 문서"의 "Ready for review로 바꾸기 전"은 머지 전으로 봄.
 
 ## 작업 순서
 
