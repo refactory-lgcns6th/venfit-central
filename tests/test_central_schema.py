@@ -56,7 +56,8 @@ insert into c02_stage.expression values
 @pytest.fixture
 def conn(database):
     with connect_db(database, autocommit=True) as conn:
-        assert apply(conn, load_migrations()) == 2
+        migrations = load_migrations()
+        assert apply(conn, migrations) == len(migrations)
         yield conn
 
 
@@ -95,6 +96,26 @@ def summaries(conn):
 
 def test_second_run_applies_nothing(conn):
     assert apply(conn, load_migrations()) == 0
+
+
+def test_v3_indexes_preserve_prepared_bundle(database, tmp_path):
+    migrations = load_migrations()[:3]
+    with connect_db(database, autocommit=True) as conn:
+        assert apply(conn, migrations[:2]) == 2
+        conn.execute(STAGE_ROWS)
+        tables = load_tables()
+        _, digest = write_vendor_tar(conn, tables, tmp_path)
+        assert apply(conn, migrations) == 1
+        assert apply(conn, migrations) == 0
+        columns = conn.execute("""
+            select t.relname, pg_get_indexdef(i.indexrelid, 1, true)
+            from pg_index i join pg_class t on t.oid = i.indrelid
+            where t.relnamespace = 'c02_stage'::regnamespace
+              and t.relname in ('evidence', 'vendor') and i.indisvalid
+        """).fetchall()
+        assert columns.count(("evidence", "listing_item_id")) == 1
+        assert columns.count(("vendor", "evidence_id")) == 1
+        assert write_vendor_tar(conn, tables, tmp_path)[1] == digest
 
 
 def test_tables_file_matches_views(conn):

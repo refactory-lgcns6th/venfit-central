@@ -7,6 +7,7 @@
 |---|---|
 | `V1__llm_calls.sql` | LLM 호출 수와 받은 결과(`public`) |
 | `V2__central_schema_v5_6.sql` | 중앙 DB v5.6. 원장 `venfit`, 배포 준비 표 `c02_stage`, 배포용 뷰 `c02_wire`(18개) |
+| `V3__stage_fk_indexes.sql` | 승인 목록 재반영 시 외래 키 검사에 쓰는 `c02_stage.evidence(listing_item_id)`, `c02_stage.vendor(evidence_id)` 인덱스 |
 
 `c02_wire`의 뷰를 바꾸면 [`bundle/tables.toml`](../bundle/tables.toml)과 [`contracts/bundle-manifest.md`](../contracts/bundle-manifest.md)도 함께 바꾼다. 다르면 시험이 실패한다.
 
