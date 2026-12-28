@@ -94,10 +94,10 @@ def ingest(archive, done, assignment, output):
         archive.resolve().parent,
         done.resolve().parent,
     ]
-    if archive.parent.name == "results_ac35":
-        protected.append(archive.resolve().parents[1])
     for parent in archive.resolve().parents:
-        if parent.name == "raw_data":
+        if parent.name.casefold() == "results_ac35":
+            protected.append(parent.parent)
+        if parent.name.casefold() == "raw_data":
             protected.extend([parent, parent.parent / "integrated_data"])
     check(not any(target.is_relative_to(p) for p in protected), "입력 또는 개발 경로에 출력 금지")
     check(

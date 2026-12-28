@@ -158,6 +158,7 @@ def check_report(item, report, scope, summary, refs, files):
     for i, rec in enumerate(records, 1):
         row = refs.pop((key, str(i)))
         check(rec["seq"] == i and rec["root"] == url, "참조 순서 오류")
+        check(isinstance(rec.get("url"), str) and rec["url"].strip(), "참조 URL 누락")
         # 미확보 이미지의 JSON null은 CSV에서 빈 문자열이다.
         for attr, col in (
             ("kind", "분류"),
@@ -174,6 +175,8 @@ def check_report(item, report, scope, summary, refs, files):
                 rec["kind"] == "page"
                 and rec["status"] == "확보"
                 and rec["url"] == url
+                and not row["상위순번"]
+                and not row["상위 해시"]
                 and row["실제 형식"] == "HTML"
                 and row["HTTP"] == "200"
                 and row["관측 시각"]

@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from b_stage_sample import encode, package, sample, sha
+from b_stage_sample import csv_data, encode, package, sample, sha
 
 from ingest.b_stage import ingest
 
@@ -153,6 +153,27 @@ main()
         self.files[f"objects/{new[:2]}/{new}"] = raw
         self.reject("HTML 상품")
 
+    def test_page_cannot_reference_itself(self):
+        name = "reports/komachine/1.json"
+        report = json.loads(self.files[name])
+        page = report["records"][0]
+        page.update(parent_seq=1, parent=page["sha256"])
+        self.files[name] = encode(report)
+        rows = list(csv.reader(self.files["references.csv"].decode("utf-8-sig").splitlines()))
+        rows[1][8:10] = [1, page["sha256"]]
+        self.files["references.csv"] = csv_data(rows)
+        self.reject("본문 참조")
+
+    def test_missing_image_urls(self):
+        name = "reports/komachine/1.json"
+        report = json.loads(self.files[name])
+        url = report["records"][1]["url"]
+        for image in report["records"][1:]:
+            del image["url"]
+        self.files[name] = encode(report)
+        self.files["references.csv"] = self.files["references.csv"].replace(url.encode(), b"")
+        self.reject("URL")
+
     def test_broken_parent(self):
         name = "reports/komachine/1.json"
         self.files[name] = self.files[name].replace(b'"parent_seq":1', b'"parent_seq":2')
@@ -225,6 +246,16 @@ main()
         for path in (self.source / "data", Path(__file__).parent / "data"):
             with self.assertRaisesRegex(ValueError, "출력 금지"):
                 ingest(*args, path)
+
+    def test_mixed_case_source_directories(self):
+        raw = self.source / "RAW_DATA"
+        self.source = raw / "B" / "RESULTS_AC35"
+        self.source.mkdir(parents=True)
+        args = self.build()
+        for path in (raw / "out", raw.parent / "integrated_data" / "out"):
+            with self.assertRaisesRegex(ValueError, "출력 금지"):
+                ingest(*args, path)
+            self.assertFalse(path.exists())
 
     def test_other_worktree(self):
         repo = self.out.parent / "other"
