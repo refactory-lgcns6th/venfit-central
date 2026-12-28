@@ -56,7 +56,8 @@ insert into c02_stage.expression values
 @pytest.fixture
 def conn(database):
     with connect_db(database, autocommit=True) as conn:
-        assert apply(conn, load_migrations()) == 2
+        migrations = load_migrations()
+        assert apply(conn, migrations) == len(migrations)
         yield conn
 
 
@@ -95,6 +96,32 @@ def summaries(conn):
 
 def test_second_run_applies_nothing(conn):
     assert apply(conn, load_migrations()) == 0
+
+
+def test_v3_indexes_preserve_prepared_bundle(database, tmp_path):
+    migrations = load_migrations()[:3]
+    with connect_db(database, autocommit=True) as conn:
+        assert apply(conn, migrations[:2]) == 2
+        conn.execute(STAGE_ROWS)
+        tables = load_tables()
+        _, digest = write_vendor_tar(conn, tables, tmp_path)
+        assert apply(conn, migrations) == 1
+        assert apply(conn, migrations) == 0
+        # indkey는 0부터 시작한다. 복합 외래 키는 모든 열이 선두에 있어야 한다.
+        missing_or_redundant = conn.execute("""
+            select fk.conrelid::regclass, fk.conname
+            from pg_constraint fk
+            left join pg_index i on i.indrelid = fk.conrelid
+              and i.indisvalid and i.indpred is null
+              and i.indnkeyatts >= cardinality(fk.conkey)
+              and i.indkey[0:cardinality(fk.conkey)-1] = fk.conkey
+            where fk.connamespace = 'c02_stage'::regnamespace and fk.contype = 'f'
+            group by fk.oid
+            having count(i.indexrelid) = 0
+                or (count(*) > 1 and bool_or(not i.indisunique))
+        """).fetchall()
+        assert not missing_or_redundant
+        assert write_vendor_tar(conn, tables, tmp_path)[1] == digest
 
 
 def test_tables_file_matches_views(conn):
