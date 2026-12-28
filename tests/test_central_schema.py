@@ -107,14 +107,20 @@ def test_v3_indexes_preserve_prepared_bundle(database, tmp_path):
         _, digest = write_vendor_tar(conn, tables, tmp_path)
         assert apply(conn, migrations) == 1
         assert apply(conn, migrations) == 0
-        columns = conn.execute("""
-            select t.relname, pg_get_indexdef(i.indexrelid, 1, true)
-            from pg_index i join pg_class t on t.oid = i.indrelid
-            where t.relnamespace = 'c02_stage'::regnamespace
-              and t.relname in ('evidence', 'vendor') and i.indisvalid
+        # indkey는 0부터 시작한다. 복합 외래 키는 모든 열이 선두에 있어야 한다.
+        missing_or_redundant = conn.execute("""
+            select fk.conrelid::regclass, fk.conname
+            from pg_constraint fk
+            left join pg_index i on i.indrelid = fk.conrelid
+              and i.indisvalid and i.indpred is null
+              and i.indnkeyatts >= cardinality(fk.conkey)
+              and i.indkey[0:cardinality(fk.conkey)-1] = fk.conkey
+            where fk.connamespace = 'c02_stage'::regnamespace and fk.contype = 'f'
+            group by fk.oid
+            having count(i.indexrelid) = 0
+                or (count(*) > 1 and bool_or(not i.indisunique))
         """).fetchall()
-        assert columns.count(("evidence", "listing_item_id")) == 1
-        assert columns.count(("vendor", "evidence_id")) == 1
+        assert not missing_or_redundant
         assert write_vendor_tar(conn, tables, tmp_path)[1] == digest
 
 
