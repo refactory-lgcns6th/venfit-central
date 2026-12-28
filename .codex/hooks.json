@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "bash \"$(git rev-parse --show-toplevel)/.agents/docs-sync.sh\"", "timeout": 60 }] }
+    ]
+  }
+}
