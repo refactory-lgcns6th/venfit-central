@@ -5,6 +5,7 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+/migrations/V4__central_schema_v6_0.sql
 
 # 오프라인 인수 자료는 저장소 밖에 보관
 /raw_data/

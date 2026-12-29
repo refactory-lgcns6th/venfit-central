@@ -140,6 +140,9 @@ def ledger(database):
                        (1, 's3://synthetic/c', now(), '{"review":"private"}', 1);
             insert into venfit.vendor(vendor_name, run_id, evidence_id)
                 values ('공개', 1, 1), ('미승인', 1, 3);
+            insert into venfit.metadata_fact
+                (vendor_id, meta_code, meta_version, subject_type, value, checked_at, evidence_id, run_id)
+                values (1, 'company_name_en', 1, 'vendor', '"Demo"', now(), 1, 1);
             insert into venfit.business_registration values ('0123456789', 1, 1, 1);
             insert into venfit.business_status values (default, 1, 1, '0123456789', '합성', now());
             insert into venfit.site values (default, 1, '합성', true, 1, 1);
@@ -207,6 +210,7 @@ def test_failed_snapshot_preserves_previous_and_releases_lock(ledger, database, 
     prepare_approved(ledger, ids, approved_locators=LOCATIONS)
     _, digest = write_vendor_tar(ledger, tables, tmp_path)
     for changes, error in [
+        ({"metadata_fact": [99]}, psycopg.errors.RaiseException),
         ({"vendor": [99]}, psycopg.errors.RaiseException),
         ({"source_vendor": []}, psycopg.errors.ForeignKeyViolation),
         ({"vendor": [1, 1]}, ValueError),

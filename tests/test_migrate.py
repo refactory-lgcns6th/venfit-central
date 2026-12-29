@@ -1,6 +1,7 @@
 import psycopg
 import pytest
 
+from common import migrate, v4
 from common.clients import LockedError, advisory_lock, connect_db
 from common.migrate import MigrationError, apply, load_migrations
 
@@ -13,6 +14,40 @@ def write(directory, **files):
 
 def test_repository_migrations_are_valid():
     load_migrations()
+
+
+def test_repository_rejects_missing_or_changed_v4(tmp_path, monkeypatch):
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", tmp_path)
+    write(tmp_path, V1__a="select 1", V2__b="select 2", V3__c="select 3")
+    with pytest.raises(MigrationError, match="v6.0"):
+        load_migrations(tmp_path)
+    (tmp_path / v4.FILE).write_text("select 4")
+    with pytest.raises(MigrationError, match="v6.0"):
+        load_migrations(tmp_path)
+
+
+def test_docs_next_to_main_repo_even_from_other_worktree(tmp_path, monkeypatch):
+    main_git = tmp_path / "main repo" / ".git"
+    worktree = tmp_path / "elsewhere" / "worktree"
+    worktree.mkdir(parents=True)
+    monkeypatch.chdir(worktree)
+    monkeypatch.setattr(v4.subprocess, "check_output", lambda *a, **kw: f"{main_git}\n")
+    assert v4.docs_repo() == tmp_path / "venfit-docs"
+
+
+def test_install_v4_checks_before_writing_and_preserves_existing(tmp_path):
+    data = (migrate.MIGRATIONS_DIR / v4.FILE).read_bytes()
+    target = tmp_path / v4.FILE
+    with pytest.raises(ValueError, match="해시"):
+        v4.install(tmp_path, b"broken")
+    assert not target.exists()
+    v4.install(tmp_path, data)
+    v4.install(tmp_path, data)
+    assert target.read_bytes() == data
+    target.write_bytes(b"other")
+    with pytest.raises(ValueError, match="덮어쓰지"):
+        v4.install(tmp_path, data)
+    assert target.read_bytes() == b"other"
 
 
 def test_sorted_by_number_not_by_text(tmp_path):
