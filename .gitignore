@@ -5,3 +5,4 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+/migrations/V4__central_schema_v6_0.sql

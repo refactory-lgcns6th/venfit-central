@@ -8,6 +8,7 @@ from pathlib import Path
 
 import psycopg
 
+from common import v4
 from common.clients import LockedError, advisory_lock, connect_db
 from common.config import Settings
 
@@ -51,6 +52,10 @@ def load_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
     versions = [m.version for m in migrations]
     if versions != list(range(1, len(versions) + 1)):
         raise MigrationError(f"번호는 1부터 빠짐없이 하나씩 늘어야 한다: {versions}")
+    if directory.resolve() == MIGRATIONS_DIR and (
+        len(migrations) < 4 or migrations[3].name != v4.FILE or migrations[3].checksum != v4.SHA256
+    ):
+        raise MigrationError("중앙 DB v6.0 설치 파일을 확인한다. migrations/README.md 참고")
     return migrations
 
 

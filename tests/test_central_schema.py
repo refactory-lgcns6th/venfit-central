@@ -1,11 +1,14 @@
-"""중앙 DB v5.6(migrations/V2)과 배포 표(bundle/tables.toml)가 서로 맞는지 본다."""
+"""중앙 DB v6.0(migrations/V4)과 배포 표(bundle/tables.toml)가 서로 맞는지 본다."""
 
 import importlib
 import json
 import tarfile
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
+import psycopg
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from psycopg.types.json import Jsonb
@@ -98,16 +101,25 @@ def test_second_run_applies_nothing(conn):
     assert apply(conn, load_migrations()) == 0
 
 
-def test_v3_indexes_preserve_prepared_bundle(database, tmp_path):
-    migrations = load_migrations()[:3]
+@pytest.mark.parametrize("version", [3, 4])
+def test_indexes_preserve_prepared_bundle(database, tmp_path, version):
+    migrations = load_migrations()[:version]
     with connect_db(database, autocommit=True) as conn:
         assert apply(conn, migrations[:2]) == 2
         conn.execute(STAGE_ROWS)
-        tables = load_tables()
+        # V2와 V3에는 이전 배포 열만 있다. 인덱스 적용 전후 같은 열로 비교한다.
+        added = {"name_evidence_id", "model_evidence_id", "valid_from", "valid_until"}
+        tables = tuple(
+            replace(t, schema=pa.schema([f for f in t.schema if f.name not in added]))
+            for t in load_tables()
+            if t.name != "metadata_fact"
+        )
+        assert (len(tables), sum(len(t.schema) for t in tables)) == (18, 98)
         _, digest = write_vendor_tar(conn, tables, tmp_path)
-        assert apply(conn, migrations) == 1
+        assert apply(conn, migrations) == version - 2
         assert apply(conn, migrations) == 0
-        # indkey는 0부터 시작한다. 복합 외래 키는 모든 열이 선두에 있어야 한다.
+        # 같은 FK로 시작해도 뒤의 검색 열이 다르면 두 인덱스가 모두 필요할 수 있다.
+        # 정확히 같은 키나 더 긴 인덱스에 포함된 단독 FK 인덱스는 중복이다.
         missing_or_redundant = conn.execute("""
             select fk.conrelid::regclass, fk.conname
             from pg_constraint fk
@@ -118,15 +130,33 @@ def test_v3_indexes_preserve_prepared_bundle(database, tmp_path):
             where fk.connamespace = 'c02_stage'::regnamespace and fk.contype = 'f'
             group by fk.oid
             having count(i.indexrelid) = 0
-                or (count(*) > 1 and bool_or(not i.indisunique))
+                or count(i.indexrelid) > count(distinct i.indkey)
+                or (count(*) > 1 and bool_or(
+                    not i.indisunique and i.indnkeyatts = cardinality(fk.conkey)
+                ))
         """).fetchall()
         assert not missing_or_redundant
         assert write_vendor_tar(conn, tables, tmp_path)[1] == digest
 
 
+def test_v4_rejects_unrelated_evidence_and_invalid_dates(conn):
+    conn.execute(STAGE_ROWS)
+    conn.execute("update c02_stage.listing_item set name_evidence_id = 1, model_evidence_id = 1")
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
+        conn.execute("""
+            insert into c02_stage.listing_item (listing_item_id, listing_id, model_evidence_id)
+            values (2, 1, 1)
+        """)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("""
+            update c02_stage.certification set valid_from='2027-01-02', valid_until='2027-01-01'
+        """)
+
+
 def test_tables_file_matches_views(conn):
     kinds = {
         "bigint": "int64",
+        "integer": "int64",
         "text": "string",
         "boolean": "bool",
         "date": "date32[day]",
@@ -135,16 +165,23 @@ def test_tables_file_matches_views(conn):
     views = {}
     for table, column, kind in conn.execute(
         "select table_name, column_name, data_type from information_schema.columns"
-        " where table_schema = %s",
+        " where table_schema = %s order by table_name, ordinal_position",
         (SCHEMA,),
     ):
         views.setdefault(table, {})[column] = kinds.get(kind, kind)
     listed = {t.name: {column.name: str(column.type) for column in t.schema} for t in load_tables()}
-    assert views == listed
+    assert {name: list(cols.items()) for name, cols in views.items()} == {
+        name: list(cols.items()) for name, cols in listed.items()
+    }
 
 
 def test_tar_has_every_table(conn, tmp_path):
     conn.execute(STAGE_ROWS)
+    conn.execute("""
+        insert into c02_stage.metadata_fact
+            (fact_id, vendor_id, meta_code, meta_version, subject_type, value, checked_at, evidence_id)
+        values (1, 1, 'company_name_en', 1, 'vendor', '"Demo"', now(), 1)
+    """)
     # 원장에만 있고 준비 표에 없는 행은 나가지 않는다
     conn.execute("insert into venfit.source (source_name) values ('승인 전'), ('승인 전')")
     customers = ["a", "b", "c"]
@@ -157,12 +194,14 @@ def test_tar_has_every_table(conn, tmp_path):
     with tarfile.open(path, "r:") as tar:
         files = {m.name.removesuffix(".parquet"): pq.read_table(tar.extractfile(m)) for m in tar}
     assert list(files) == [t.name for t in tables]
-    assert len(files) == 18
+    assert len(files) == 19
     for table in tables:
         assert files[table.name].schema.equals(table.schema)
     rows = {name: file.to_pylist() for name, file in files.items()}
     assert {name: len(found) for name, found in rows.items()} == dict.fromkeys(rows, 1)
 
+    assert json.loads(rows["metadata_fact"][0]["value"]) == "Demo"
+    assert rows["metadata_fact"][0]["meta_version"] == 1
     # jsonb, uuid, numeric은 글자로 나간다
     assert rows["listing"][0]["category_paths"] == '[["부품", "볼트"]]'
     assert rows["product_spec"][0]["spec_data"] == '{"value": 8}'

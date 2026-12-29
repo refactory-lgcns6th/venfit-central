@@ -45,7 +45,7 @@ def tables(tmp_path, text=TABLES):
 
 def test_repository_tables_file_has_all_tables():
     loaded = load_tables()
-    assert (len(loaded), sum(len(t.schema) for t in loaded)) == (18, 98)
+    assert (len(loaded), sum(len(t.schema) for t in loaded)) == (19, 121)
 
 
 @pytest.mark.parametrize(
