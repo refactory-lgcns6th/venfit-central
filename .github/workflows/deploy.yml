@@ -44,6 +44,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/check.yml
+    secrets:
+      DOCS_READ_TOKEN: ${{ secrets.DOCS_READ_TOKEN }}
 
   api:
     needs: check
@@ -95,6 +97,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 중앙 V4 설치 파일 검증
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_READ_TOKEN }}
+        run: python3 -m common.v4 --ci
       # 출처 증명을 붙이면 ECR에 이미지가 더 생겨 "최근 10개" 보관 개수를 먼저 채운다
       - name: 이미지 빌드
         run: docker build --platform linux/amd64 --provenance=false -t collector .

@@ -1,4 +1,4 @@
-# 업체 정보 묶음(vendor/full-vN.tar)에 넣을 표. 중앙 DB의 c02_wire 뷰 18개, 98열이다.
+# 업체 정보 묶음(vendor/full-vN.tar)에 넣을 표. 중앙 DB의 c02_wire 뷰 19개, 121열이다.
 # 여기 적은 열만 나간다. 개인정보(대표자 이름, 전화번호, 이메일)와 재배포가 허용되지 않은 열은 적지 않는다.
 # 뷰를 바꾸면 이 파일과 contracts/bundle-manifest.md도 함께 바꾼다.
 #
@@ -38,6 +38,8 @@ product_id = "int64"
 raw_item_name = "string"
 raw_model_name = "string"
 raw_configuration = "string"
+name_evidence_id = "int64"
+model_evidence_id = "int64"
 
 [[tables]]
 name = "evidence"
@@ -166,6 +168,8 @@ certificate_no = "string"
 site_id = "int64"
 listing_item_id = "int64"
 product_id = "int64"
+valid_from = "date"
+valid_until = "date"
 
 [[tables]]
 name = "financial_record"
@@ -182,6 +186,30 @@ operating_profit = "string"
 total_assets = "string"
 total_liabilities = "string"
 total_equity = "string"
+
+[[tables]]
+name = "metadata_fact"
+key = ["fact_id"]
+[tables.columns]
+fact_id = "int64"
+vendor_id = "int64"
+meta_code = "string"
+meta_version = "int64"
+subject_type = "string"
+registration_no = "string"
+site_id = "int64"
+listing_item_id = "int64"
+product_id = "int64"
+site_capability_id = "int64"
+certification_id = "int64"
+financial_record_id = "int64"
+value = "string"
+reference_date = "date"
+checked_at = "timestamp"
+valid_from = "date"
+valid_until = "date"
+reuse_until = "timestamp"
+evidence_id = "int64"
 
 [[tables]]
 name = "supply_summary"
