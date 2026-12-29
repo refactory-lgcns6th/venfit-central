@@ -171,7 +171,7 @@ def test_racing_writer_wins(job, key, monkeypatch):
     assert get(s3, key) == b"other"
 
 
-def test_retry_limit_then_manual_recovery(job, monkeypatch):
+def test_retry_limit_then_manual_recovery(job, monkeypatch, tmp_path):
     s3, run, _ = job
     before = get(s3, MANIFEST_KEY)
     put = s3.put_object
@@ -188,7 +188,17 @@ def test_retry_limit_then_manual_recovery(job, monkeypatch):
         run()
     assert writes == [DELTA] + [MANIFEST_KEY] * 4
     assert get(s3, MANIFEST_KEY) == before
-    assert get(s3, DELTA)
+    pending = get(s3, DELTA)
     monkeypatch.setattr(s3, "put_object", put)
+
+    # 목록 갱신 실패 후 입력이 바뀌면 미발행 파일과 마지막 정상 목록을 모두 보존한다.
+    changed = full(tmp_path / "changed", run.keywords["tables"], NEW + [(5, "추가", 1)], [])
+    with monkeypatch.context() as patch:
+        patch.setattr(publish, "write_vendor_tar", lambda *_: (changed, None))
+        with pytest.raises(BundleError, match="같은 경로에 다른 변경분"):
+            run()
+    assert get(s3, MANIFEST_KEY) == before
+    assert get(s3, DELTA) == pending
+
     assert run() == 9
     assert run() is None
