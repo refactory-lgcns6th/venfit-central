@@ -207,7 +207,15 @@ def test_listed_file_gets_regional_url(api, key):
 
 
 @pytest.mark.parametrize(
-    "key", ["vendor/full-v2.tar", "manifest.json", "signals/x.json", "/vendor/full-v1.tar", ""]
+    "key",
+    [
+        "vendor/full-v2.tar",
+        "vendor/delta-v99.tar",
+        "manifest.json",
+        "signals/x.json",
+        "/vendor/full-v1.tar",
+        "",
+    ],
 )
 def test_unlisted_file_is_forbidden(api, key):
     assert get_file(api, key) == (403, {"error": "forbidden"})

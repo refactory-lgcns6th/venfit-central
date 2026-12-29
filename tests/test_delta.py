@@ -6,6 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from bundle import delta as delta_module
 from bundle.delta import write_vendor_delta
 from bundle.run import BundleError, write_vendor_tar
 from bundle.tables import load_tables
@@ -139,6 +140,38 @@ def test_unchanged_and_contract_switch(tmp_path, tables):
     with pytest.raises(BundleError, match="판본"):
         delta(tmp_path, tables, old, new, previous_contract="v5.6")
     assert not (tmp_path / "delta-v2.tar").exists()
+
+
+def test_batch_boundaries_and_shuffled_keys(tmp_path, tables, monkeypatch):
+    monkeypatch.setattr(delta_module, "ROWS_PER_BATCH", 2)
+    before = [(i, "old", i) for i in range(1, 9)]
+    after = [(i, "new", i) for i in range(6, 12)]
+    links = [(1, "A"), (2, "A"), (1, "B")]
+    old = full(tmp_path / "old", tables, before, links)
+    new = full(tmp_path / "new", tables, after, links[:1])
+    path, digest = delta(tmp_path, tables, old, new)
+    files = read(path)
+    assert_replay(tables, old, new, files)
+    with tarfile.open(path) as tar:
+        for action in ("upsert", "delete"):
+            metadata = pq.ParquetFile(tar.extractfile(f"parts.{action}.parquet")).metadata
+            assert metadata.num_row_groups == 3
+            assert all(metadata.row_group(i).num_rows <= 2 for i in range(3))
+    shuffled = full(tmp_path / "shuffled", tables, before[2:] + before[:2], links[::-1])
+    reversed_new = full(tmp_path / "reversed", tables, after[::-1], links[:1])
+    assert delta(new.parent, tables, shuffled, reversed_new)[1] == digest
+    assert delta(old.parent, tables, shuffled, old) is None
+
+
+@pytest.mark.parametrize("ids", [(1, 2, 2), (1, 2, 3, 4, 1)])
+def test_duplicate_across_batches_discards_output(tmp_path, tables, monkeypatch, ids):
+    monkeypatch.setattr(delta_module, "ROWS_PER_BATCH", 2)
+    old = full(tmp_path / "old", tables, OLD, [])
+    new = full(tmp_path / "new", tables, NEW, [(i, "A") for i in ids])
+    original = set(tmp_path.iterdir())
+    with pytest.raises(BundleError, match="기본 키"):
+        delta(tmp_path, tables, old, new)
+    assert set(tmp_path.iterdir()) == original
 
 
 @pytest.mark.parametrize("bad_side", ["previous", "current"])

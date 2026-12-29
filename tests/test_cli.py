@@ -15,6 +15,18 @@ def test_unimplemented_command_fails(monkeypatch, capsys, env):
     assert logs[-1]["ok"] is False
 
 
+def test_delta_failure_logs_reason(monkeypatch, capsys, env):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(cli.os, "environ", env)
+    monkeypatch.setattr(cli.publish, "connect_db", MagicMock())
+    monkeypatch.setattr(cli.publish, "aws_client", MagicMock())
+    assert cli.main(["bundle-delta", "--previous-contract", "v5.6"]) == 1
+    logs = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "직전 배포 계약" in logs[-2]["message"]
+    assert logs[-1]["ok"] is False
+
+
 def test_missing_settings_fail_before_command(monkeypatch, capsys):
     code, logs = run(monkeypatch, capsys, {}, "check")
     assert code == 1
