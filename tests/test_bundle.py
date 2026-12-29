@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 from bundle import run as bundle
 from bundle.manifest import ManifestError, build_payload, last_version, read_payload, sign
+from bundle.publish import publish_delta
 from bundle.run import BundleError, publish_vendor
 from bundle.tables import TablesError, load_tables
 from common.clients import aws_client, connect_db
@@ -172,6 +173,23 @@ def open_tar(body):
         return {
             m.name: pq.read_table(io.BytesIO(tar.extractfile(m).read())) for m in tar.getmembers()
         }
+
+
+@pytest.mark.services
+def test_delta_after_full_and_two_changes(target):
+    conn, s3, kms, options = target
+    assert publish_vendor(conn, s3, kms, **options) == 1
+    before = current(s3, options["bucket"])["datasets"]["vendor"]["full"]
+    options["previous_contract"] = "v6.0"
+    assert publish_delta(conn, s3, kms, **options) is None
+    conn.execute("update c02_wire.suppliers set workers=10")
+    assert publish_delta(conn, s3, kms, **options) == 2
+    conn.execute("delete from c02_wire.suppliers where business_no='1'")
+    assert publish_delta(conn, s3, kms, **options) == 3
+    assert publish_delta(conn, s3, kms, **options) is None
+    vendor = current(s3, options["bucket"])["datasets"]["vendor"]
+    assert vendor["full"] == before
+    assert [d["version"] for d in vendor["deltas"]] == [2, 3]
 
 
 @pytest.mark.services
