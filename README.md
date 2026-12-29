@@ -40,6 +40,7 @@ compose.yaml   노트북 개발 환경
 
 ```
 uv sync
+bash .agents/docs-sync.sh                                # 본 저장소 옆에 비공개 문서 받기
 uv run python -m common.v4                                 # 비공개 문서에서 중앙 V4 설치 파일 준비
 uv run python scripts/init_env.py                          # .env 만들기(비밀번호는 무작위). 처음 한 번
 docker compose up -d --wait                                # PostgreSQL 16, Neo4j 5.26.35, AWS 대용 서버

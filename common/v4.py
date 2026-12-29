@@ -10,6 +10,14 @@ SHA256 = "21fa6cfc89e7c1b9860e09bbc5b284c0394b236bf950fc4a6a365229526e7335"
 REVISION = "0773c844b1f501f5d80dc08838430a0f47590273"
 
 
+def docs_repo() -> Path:
+    # .agents/docs-sync.sh와 같이 연결된 작업 폴더가 아닌 본 저장소 옆에서 읽는다.
+    common = subprocess.check_output(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], encoding="utf-8"
+    )
+    return Path(common.strip()).parent.parent / "venfit-docs"
+
+
 def install(directory: Path, data: bytes) -> None:
     if hashlib.sha256(data).hexdigest() != SHA256:
         raise ValueError("중앙 V4 설치 파일의 해시가 다르다")
@@ -33,5 +41,5 @@ if __name__ == "__main__":
             f"repos/refactory-lgcns6th/venfit-docs/contents/{path}?ref={REVISION}",
         ]
     else:
-        command = ["git", "-C", "../venfit-docs", "show", f"{REVISION}:{path}"]
+        command = ["git", "-C", str(docs_repo()), "show", f"{REVISION}:{path}"]
     install(Path("migrations"), subprocess.check_output(command))

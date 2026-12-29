@@ -26,6 +26,15 @@ def test_repository_rejects_missing_or_changed_v4(tmp_path, monkeypatch):
         load_migrations(tmp_path)
 
 
+def test_docs_next_to_main_repo_even_from_other_worktree(tmp_path, monkeypatch):
+    main_git = tmp_path / "main repo" / ".git"
+    worktree = tmp_path / "elsewhere" / "worktree"
+    worktree.mkdir(parents=True)
+    monkeypatch.chdir(worktree)
+    monkeypatch.setattr(v4.subprocess, "check_output", lambda *a, **kw: f"{main_git}\n")
+    assert v4.docs_repo() == tmp_path / "venfit-docs"
+
+
 def test_install_v4_checks_before_writing_and_preserves_existing(tmp_path):
     data = (migrate.MIGRATIONS_DIR / v4.FILE).read_bytes()
     target = tmp_path / v4.FILE
