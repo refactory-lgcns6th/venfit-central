@@ -3,6 +3,7 @@
 import hashlib
 import os
 import tarfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,38 +25,99 @@ def _check_files(tar: tarfile.TarFile, tables: tuple[Table, ...]) -> None:
         raise BundleError("전체본의 파일 목록이 배포 설정과 다르다")
 
 
-def _rows(tar: tarfile.TarFile, table: Table) -> dict:
-    rows = {}
+def _ordered(parquet, table):
+    # 전체본 작성기는 기본 키로 정렬한다. 입력 순서가 다른 경우에만 재정렬한다.
+    previous = None
+    for batch in parquet.iter_batches(batch_size=ROWS_PER_BATCH, columns=list(table.key)):
+        for key in zip(*(batch.column(k).to_pylist() for k in table.key), strict=True):
+            if None in key:
+                raise BundleError(f"{table.name}: 비어 있는 기본 키")
+            if previous is not None and key < previous:
+                return False
+            previous = key
+    return True
+
+
+@contextmanager
+def _snapshot(tar, table, path):
     with tar.extractfile(f"{table.name}.parquet") as source:
         parquet = pq.ParquetFile(source)
         if parquet.schema_arrow != table.schema:
             raise BundleError(f"{table.name}: 전체본의 열 구성이 배포 설정과 다르다")
-        for batch in parquet.iter_batches(batch_size=ROWS_PER_BATCH):
-            for row in batch.to_pylist():
-                key = tuple(row[name] for name in table.key)
-                if None in key or key in rows:
-                    raise BundleError(f"{table.name}: 비어 있거나 중복된 기본 키")
-                rows[key] = row
-    return rows
+        if _ordered(parquet, table):
+            yield parquet
+        else:
+            # shortcut: 순서가 뒤섞인 외부 입력은 한 표씩 정렬한다. 한 표도 크면 외부 정렬로 바꾼다.
+            keys = [(k, "ascending") for k in table.key]
+            pq.write_table(parquet.read().sort_by(keys), path, row_group_size=ROWS_PER_BATCH)
+            with pq.ParquetFile(path) as ordered:
+                yield ordered
+            path.unlink()
+
+
+def _rows(parquet, table):
+    previous = None
+    for batch in parquet.iter_batches(batch_size=ROWS_PER_BATCH):
+        for row in batch.to_pylist():
+            key = tuple(row[name] for name in table.key)
+            if None in key or key == previous:
+                raise BundleError(f"{table.name}: 비어 있거나 중복된 기본 키")
+            previous = key
+            yield key, row
+
+
+@contextmanager
+def _output(path, schema):
+    rows = []
+    writer = None
+
+    def flush():
+        nonlocal writer
+        if writer is None:
+            writer = stack.enter_context(pq.ParquetWriter(path, schema, compression="zstd"))
+        writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+        rows.clear()
+
+    def append(row):
+        rows.append(row)
+        if len(rows) == ROWS_PER_BATCH:
+            flush()
+
+    with ExitStack() as stack:
+        yield append
+        if rows:
+            flush()
 
 
 def _write_changes(tar, table, before, after, directory):
-    # 한 번에 한 표만 비교한다. 입력 행 순서가 달라도 결과는 기본 키 순서로 쓴다.
-    old = _rows(before, table)
-    new = _rows(after, table)
-    changed = sorted(key for key, row in new.items() if old.get(key) != row)
-    upserts = [new[key] for key in changed]
-    deletes = [dict(zip(table.key, key, strict=True)) for key in sorted(old.keys() - new.keys())]
+    upserts = directory / f"{table.name}.upsert.parquet"
+    deletes = directory / f"{table.name}.delete.parquet"
     key_schema = pa.schema([table.schema.field(name) for name in table.key])
-    for action, rows, schema in (
-        ("upsert", upserts, table.schema),
-        ("delete", deletes, key_schema),
+    with (
+        _snapshot(before, table, directory / "before.parquet") as old,
+        _snapshot(after, table, directory / "after.parquet") as new,
+        _output(upserts, table.schema) as upsert,
+        _output(deletes, key_schema) as delete,
     ):
-        if rows:
-            path = directory / f"{table.name}.{action}.parquet"
-            pq.write_table(pa.Table.from_pylist(rows, schema=schema), path, compression="zstd")
+        previous = _rows(old, table)
+        current = _rows(new, table)
+        left, right = next(previous, None), next(current, None)
+        while left or right:
+            if not right or (left and left[0] < right[0]):
+                delete(dict(zip(table.key, left[0], strict=True)))
+                left = next(previous, None)
+            elif not left or right[0] < left[0]:
+                upsert(right[1])
+                right = next(current, None)
+            else:
+                if left[1] != right[1]:
+                    upsert(right[1])
+                left, right = next(previous, None), next(current, None)
+        counts = old.metadata.num_rows, new.metadata.num_rows
+    for path in (upserts, deletes):
+        if path.exists():
             add_parquet(tar, path)
-    return len(old), len(new)
+    return counts
 
 
 def write_vendor_delta(
