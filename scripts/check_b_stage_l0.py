@@ -18,6 +18,10 @@ def main():
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     sys.addaudithook(offline)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from ingest.source_profile import load_profile
+
+    profile = load_profile()
     sys.path.insert(0, str(args.handoff.resolve()))
     from scripts.run_batch import index
     from scripts.run_l0_to_l2 import documents, originals
@@ -31,11 +35,11 @@ def main():
     seen = set()
     for key in products:
         (original,) = originals(root, links, files, key)
-        (doc,) = documents(root, links, files, key, "komachine")
-        pid = doc["data"]["props"]["pageProps"]["product"]["id"]
+        (doc,) = documents(root, links, files, key, profile.source)
+        pid = profile.product_id(doc["data"])
         if (
-            key != f"komachine:{pid}"
-            or doc["l0_ref"] != original[2] + "#next-0"
+            key != f"{profile.source}:{pid}"
+            or doc["l0_ref"] != original[2] + "#" + profile.document_suffix
             or doc["url"] != original[1]["URL"]
             or doc["document_type"] != "json"
         ):

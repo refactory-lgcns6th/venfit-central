@@ -22,6 +22,22 @@ def csv_data(rows):
     return stream.getvalue().encode("utf-8-sig")
 
 
+def sample_profile(folder):
+    path = folder / "sample.private.json"
+    path.write_bytes(
+        encode(
+            dict(
+                source="shop_test",
+                host="example.invalid",
+                script_id="sample_data",
+                id_path=["item", "id"],
+                document_suffix="test-0",
+            )
+        )
+    )
+    return str(path)
+
+
 def sample():
     assigned = [["상품 키", "몰", "품목군", "상품명", "원문 URL"]]
     progress = [
@@ -61,14 +77,14 @@ def sample():
     files, state, roster = {}, {}, []
     stamp = "2026-01-01T00:00:00+09:00"
     for i in range(1, 101):
-        key, url = f"komachine:{i}", f"https://example.invalid/products/{i}"
+        key, url = f"shop_test:{i}", f"https://example.invalid/products/{i}"
         group = "시험, 제품"
-        assigned.append([key, "komachine", group, "가상", url])
+        assigned.append([key, "shop_test", group, "가상", url])
         roster.append(["B", str(i), "후속", key, group, "", url])
         state[key] = ["부분 확보", "대조 필요", "이미지 보류"]
         progress.append(roster[-1] + ["부분 확보", "대조 필요", "미실시", "이미지 보류"])
-        payload = encode({"props": {"pageProps": {"product": {"id": i}}}})
-        raw = b'<script id="__NEXT_DATA__">' + payload + b"</script>"
+        payload = encode({"item": {"id": i}})
+        raw = b'<script id="sample_data">' + payload + b"</script>"
         h = sha(raw)
         path = f"objects/{h[:2]}/{h}"
         files[path] = raw
@@ -93,7 +109,7 @@ def sample():
             "parent": h,
         }
         records = [page, image, dict(image, seq=3, status="중복 참조", same_as=2)]
-        files[f"reports/komachine/{i}.json"] = encode(
+        files[f"reports/shop_test/{i}.json"] = encode(
             {
                 "product": key,
                 "owner": "B",

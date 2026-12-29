@@ -1,4 +1,4 @@
-"""코머신 B 1구간 ZIP에서 독립 L0 입력을 생성한다."""
+"""쇼핑몰 B 1구간 ZIP에서 독립 L0 입력을 생성한다."""
 
 import argparse
 import csv
@@ -31,7 +31,7 @@ def render(inputs):
     products = [
         {
             "상품": x["상품"],
-            "쇼핑몰": "komachine",
+            "쇼핑몰": x["상품"].split(":")[0],
             "상품번호": x["상품"].split(":")[1],
             "품목군": x["품목군"],
             "담당": "B",

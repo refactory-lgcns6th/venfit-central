@@ -6,12 +6,20 @@
 
 ## 입력과 실행
 
+인수기와 L0 검사는 환경 변수 VENFIT_B_PROFILE에 지정한 저장소 밖의 JSON 설정을 읽는다.
+신뢰하는 로컬 설정만 사용한다. 설정이 없으면 실행을 중단한다.
+source는 배정표의 몰과 상품 키 접두사, host는 본문 URL 호스트다.
+script_id는 본문 데이터 스크립트 ID, id_path는 상품 ID까지의 키 배열,
+document_suffix는 L0 문서 참조의 # 뒤 문자열이다.
+설정값과 실제 데이터는 저장소·CI·로그에 넣지 않는다.
+
 완료된 AC35 B 1구간 ZIP, 해당 구간의 완료 기록, 신뢰할 수 있는 최초 배정 CSV를 준비한다.
-배정 CSV의 몰이 `komachine`인 앞 100행을 원래 순서대로 대조한다.
+배정 CSV에서 비공개 설정의 몰과 일치하는 앞 100행을 원래 순서대로 대조한다.
 필수 열은 상품 키, 몰, 품목군, 원문 URL이다.
 입력과 출력은 저장소 밖의 접근이 제한된 로컬 경로에 둔다.
 
 ```powershell
+$env:VENFIT_B_PROFILE = "<비공개 설정>.private.json"
 uv run --offline --locked python -m ingest.b_stage `
   --archive "<완료 구간>/Venfit_AC35_B_01_0001-0100.zip" `
   --done "<구간 기록>/done.json" `

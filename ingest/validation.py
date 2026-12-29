@@ -7,8 +7,11 @@ import json
 import re
 import zipfile
 from collections import Counter
+from urllib.parse import urlsplit
 
 from lxml import html
+
+from .source_profile import load_profile
 
 STAGE = "AC35_B_01_0001-0100"
 ARCHIVE = f"Venfit_{STAGE}.zip"
@@ -62,14 +65,16 @@ def indexed(rows, *columns):
     return keys
 
 
-def roster(assignment, progress, meta, done):
-    candidates = [x for x in table(assignment) if x["몰"] == "komachine"][:COUNT]
+def roster(assignment, progress, meta, done, profile):
+    candidates = [x for x in table(assignment) if x["몰"] == profile.source][:COUNT]
     check(len(candidates) == len(progress) == COUNT, "배정 수량 오류")
     expected = []
     for i, x in enumerate(candidates, 1):
         key, url, group = x["상품 키"], x["원문 URL"], x["품목군"]
         check(
-            re.fullmatch(r"komachine:[0-9]+", key)
+            re.fullmatch(rf"{profile.source}:[0-9]+", key)
+            and urlsplit(url).scheme in {"http", "https"}
+            and urlsplit(url).hostname == profile.host
             and url.rstrip("/").endswith("/" + key.split(":")[1]),
             "배정 상품 식별 오류",
         )
@@ -102,7 +107,7 @@ def roster(assignment, progress, meta, done):
     return keys
 
 
-def read_archive(raw):
+def read_archive(raw, profile):
     # 이 구간은 207개 파일, 해제 후 약 13 MB. 경로를 디스크에 직접 풀지 않는다.
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         names = z.namelist()
@@ -120,7 +125,7 @@ def read_archive(raw):
         for name, h in seal["files"].items():
             check(
                 name in REQUIRED
-                or re.fullmatch(r"reports/komachine/[0-9]+\.json", name)
+                or re.fullmatch(rf"reports/{profile.source}/[0-9]+\.json", name)
                 or (re.fullmatch("[0-9a-f]{64}", h) and name == f"objects/{h[:2]}/{h}"),
                 "ZIP 경로 오류",
             )
@@ -130,7 +135,7 @@ def read_archive(raw):
     return files, seal["supplement"]
 
 
-def check_report(item, report, scope, summary, refs, files):
+def check_report(item, report, scope, summary, refs, files, profile):
     key, url = item["상품"], item["상품 URL"]
     records = report["records"]
     check(
@@ -193,11 +198,9 @@ def check_report(item, report, scope, summary, refs, files):
                 "본문 연결 또는 길이 오류",
             )
             page = html.fromstring(files[path].decode("utf-8-sig"))
-            scripts = page.xpath('//script[@id="__NEXT_DATA__"]/text()')
+            scripts = page.xpath("//script[@id=$sid]/text()", sid=profile.script_id)
             check(
-                len(scripts) == 1
-                and str(strict(scripts[0])["props"]["pageProps"]["product"]["id"])
-                == key.split(":")[1],
+                len(scripts) == 1 and profile.product_id(strict(scripts[0])) == key.split(":")[1],
                 "HTML 상품 ID 불일치",
             )
             row["통합경로"] = path + ".html"
@@ -235,9 +238,10 @@ def check_report(item, report, scope, summary, refs, files):
 def validate(archive, completion, assignment):
     done = strict(completion)
     check(digest(archive) == done["zip_hash"], "완료 기록의 ZIP 해시 불일치")
-    files, meta = read_archive(archive)
+    profile = load_profile()
+    files, meta = read_archive(archive, profile)
     progress = table(files["progress.csv"])
-    keys = roster(assignment, progress, meta, done)
+    keys = roster(assignment, progress, meta, done, profile)
     scope = indexed(table(files["scope.csv"]), "상품")
     summary = indexed(table(files["summary.csv"]), "상품")
     check(set(scope) == set(summary) == {(k,) for k in keys}, "대조표 상품 불일치")
@@ -248,7 +252,7 @@ def validate(archive, completion, assignment):
     for item in progress:
         key = item["상품"]
         report = strict(files["reports/" + key.replace(":", "/") + ".json"])
-        h = check_report(item, report, scope[(key,)], summary[(key,)], refs, files)
+        h = check_report(item, report, scope[(key,)], summary[(key,)], refs, files, profile)
         path = f"objects/{h[:2]}/{h}"
         objects[path + ".html"] = files[path]
     check(not refs and len(objects) == COUNT, "미연결 참조 또는 본문 중복")

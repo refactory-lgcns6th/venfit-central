@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -9,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from b_stage_sample import csv_data, encode, package, sample, sha
+from b_stage_sample import csv_data, encode, package, sample, sample_profile, sha
 
 from ingest.b_stage import ingest
 
@@ -28,6 +29,7 @@ class TestIngest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.source = Path(temp.name) / "inputs"
         self.source.mkdir()
+        self.enterContext(patch.dict(os.environ, VENFIT_B_PROFILE=sample_profile(self.source)))
         self.out = Path(temp.name) / "dataset"
         self.files, self.meta, self.state, self.assignment = sample()
 
@@ -100,6 +102,51 @@ main()
         self.assertEqual(json.loads(result.stdout)["result"], "created")
         self.assertNotIn("example.invalid", result.stdout + result.stderr)
 
+    def test_private_profile_required(self):
+        args = self.build()
+        with patch.dict(os.environ):
+            del os.environ["VENFIT_B_PROFILE"]
+            with self.assertRaises(KeyError):
+                ingest(*args, self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_profile_checks_assignment_and_payload(self):
+        path = Path(os.environ["VENFIT_B_PROFILE"])
+        profile = json.loads(path.read_bytes())
+        for key, value, error in (
+            ("source", "../other", "설정"),
+            ("source", "other", "ZIP 경로"),
+            ("host", "other.invalid", "배정"),
+            ("script_id", "wrong", "HTML"),
+            ("id_path", [], "설정"),
+            ("document_suffix", "", "설정"),
+        ):
+            with self.subTest(key=key):
+                path.write_bytes(encode({**profile, key: value}))
+                self.reject(error)
+
+    def test_profile_in_worktree_rejected(self):
+        (self.source / ".git").touch()
+        self.reject("저장소 내부 설정")
+
+    def test_other_profile(self):
+        path = Path(os.environ["VENFIT_B_PROFILE"])
+        profile = json.loads(path.read_bytes())
+        profile["source"] = "shop_alt"
+        path.write_bytes(encode(profile))
+        self.files = {
+            name.replace("shop_test", "shop_alt"): data.replace(b"shop_test", b"shop_alt")
+            for name, data in self.files.items()
+        }
+        self.assignment = self.assignment.replace(b"shop_test", b"shop_alt")
+        self.state = {key.replace("shop_test", "shop_alt"): v for key, v in self.state.items()}
+        self.meta["keys"] = list(self.state)
+        rows = list(csv.reader(self.files["progress.csv"].decode("utf-8-sig").splitlines()))
+        self.meta["roster_sha256"] = sha(encode([row[:7] for row in rows[1:]]))
+        self.assertEqual(ingest(*self.build(), self.out)[0], "created")
+        with (self.out / "products.csv").open(encoding="utf-8-sig", newline="") as stream:
+            self.assertEqual({r["쇼핑몰"] for r in csv.DictReader(stream)}, {"shop_alt"})
+
     def test_missing_done(self):
         args = self.build()
         args[1].unlink()
@@ -133,11 +180,11 @@ main()
         self.reject("경로")
 
     def test_report_missing(self):
-        del self.files["reports/komachine/1.json"]
+        del self.files["reports/shop_test/1.json"]
         self.reject("누락")
 
     def test_assignment_mismatch(self):
-        self.assignment = self.assignment.replace(b"komachine:1,", b"komachine:999,")
+        self.assignment = self.assignment.replace(b"shop_test:1,", b"shop_test:999,")
         self.reject("배정")
 
     def test_html_id_even_with_fresh_hashes(self):
@@ -145,7 +192,7 @@ main()
         # 2~100은 이미 있는 페이지여서 ZIP 객체 중복으로 먼저 차단된다.
         raw = self.files.pop(path).replace(b'"id":1', b'"id":0')
         old, new = Path(path).name, sha(raw)
-        for name in ("reports/komachine/1.json", "references.csv", "scope.csv"):
+        for name in ("reports/shop_test/1.json", "references.csv", "scope.csv"):
             self.files[name] = self.files[name].replace(
                 path.encode(), f"objects/{new[:2]}/{new}".encode()
             )
@@ -154,7 +201,7 @@ main()
         self.reject("HTML 상품")
 
     def test_page_cannot_reference_itself(self):
-        name = "reports/komachine/1.json"
+        name = "reports/shop_test/1.json"
         report = json.loads(self.files[name])
         page = report["records"][0]
         page.update(parent_seq=1, parent=page["sha256"])
@@ -165,7 +212,7 @@ main()
         self.reject("본문 참조")
 
     def test_missing_image_urls(self):
-        name = "reports/komachine/1.json"
+        name = "reports/shop_test/1.json"
         report = json.loads(self.files[name])
         url = report["records"][1]["url"]
         for image in report["records"][1:]:
@@ -175,13 +222,13 @@ main()
         self.reject("URL")
 
     def test_broken_parent(self):
-        name = "reports/komachine/1.json"
+        name = "reports/shop_test/1.json"
         self.files[name] = self.files[name].replace(b'"parent_seq":1', b'"parent_seq":2')
         self.files["references.csv"] = self.files["references.csv"].replace(b",,,1,", b",,,2,", 1)
         self.reject("상위 참조")
 
     def test_bad_duplicate(self):
-        name = "reports/komachine/1.json"
+        name = "reports/shop_test/1.json"
         self.files[name] = self.files[name].replace(b'"same_as":2', b'"same_as":1')
         self.reject("중복 참조")
 
@@ -190,7 +237,7 @@ main()
         self.reject()
 
     def test_escape(self):
-        self.files["../outside"] = self.files.pop("reports/komachine/1.json")
+        self.files["../outside"] = self.files.pop("reports/shop_test/1.json")
         self.reject("경로")
         self.assertFalse((self.source.parent / "outside").exists())
 
