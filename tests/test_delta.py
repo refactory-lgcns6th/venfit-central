@@ -47,9 +47,15 @@ def full(directory, tables, *rows):
     return write_vendor_tar(conn, tables, directory)[0]
 
 
-def delta(directory, tables, old, new, contract="v5.6"):
+def delta(directory, tables, old, new, previous_contract="v6.0"):
     return write_vendor_delta(
-        old, new, tables, directory, previous_contract="v5.6", current_contract=contract, version=2
+        old,
+        new,
+        tables,
+        directory,
+        previous_contract=previous_contract,
+        current_contract="v6.0",
+        version=2,
     )
 
 
@@ -63,6 +69,17 @@ def by_key(data, table, suffix=""):
     if name not in data:
         return {}
     return {tuple(row[k] for k in table.key): row for row in data[name].to_pylist()}
+
+
+def assert_replay(tables, old, new, files):
+    before, after = read(old), read(new)
+    for table in tables:
+        applied = by_key(before, table)
+        for _ in range(2):
+            for key in by_key(files, table, ".delete"):
+                applied.pop(key, None)
+            applied.update(by_key(files, table, ".upsert"))
+            assert applied == by_key(after, table)
 
 
 def test_replay_and_reproducible_hash(tmp_path, tables):
@@ -81,14 +98,7 @@ def test_replay_and_reproducible_hash(tmp_path, tables):
     assert files["parts.delete.parquet"].to_pylist() == [{"id": 3}]
     assert files["links.delete.parquet"].column_names == ["code", "id"]
     assert files["links.delete.parquet"].to_pylist() == [{"code": "01", "id": 2}]
-    before, after = read(old), read(new)
-    for table in tables:
-        applied = by_key(before, table)
-        for _ in range(2):
-            for key in by_key(files, table, ".delete"):
-                applied.pop(key, None)
-            applied.update(by_key(files, table, ".upsert"))
-            assert applied == by_key(after, table)
+    assert_replay(tables, old, new, files)
 
     assert delta(new.parent, tables, old, new)[1] == digest
     other = full(tmp_path / "other", tables, NEW[::-1], [(1, "01")])
@@ -113,8 +123,10 @@ def test_repository_schemas(tmp_path):
         return full(tmp_path / str(value), tables, *rows)
 
     old, new = snapshot(1), snapshot(2)
-    path, _ = delta(tmp_path, tables, old, new)
+    path, digest = delta(tmp_path, tables, old, new)
     files = read(path)
+    assert_replay(tables, old, new, files)
+    assert delta(new.parent, tables, old, new)[1] == digest
     for table in tables:
         assert files[f"{table.name}.upsert.parquet"].schema == table.schema
         assert files[f"{table.name}.delete.parquet"].column_names == list(table.key)
@@ -125,7 +137,7 @@ def test_unchanged_and_contract_switch(tmp_path, tables):
     new = full(tmp_path / "new", tables, OLD[::-1], [])
     assert delta(tmp_path, tables, old, new) is None
     with pytest.raises(BundleError, match="판본"):
-        delta(tmp_path, tables, old, new, "v6.0")
+        delta(tmp_path, tables, old, new, previous_contract="v5.6")
     assert not (tmp_path / "delta-v2.tar").exists()
 
 
