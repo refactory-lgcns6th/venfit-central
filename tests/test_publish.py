@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 from test_delta import CONFIG, NEW, OLD, assert_replay, full, read
 
@@ -21,6 +22,24 @@ DELTA = "vendor/delta-v2.tar"
 
 def get(s3, key):
     return s3.get_object(Bucket=BUCKET, Key=key)["Body"].read()
+
+
+def test_retry_exhaustion_logs_operation_and_code_only(monkeypatch, caplog):
+    client = MagicMock()
+    client.get_object.side_effect = ClientError(
+        {
+            "ResponseMetadata": {"HTTPStatusCode": 503},
+            "Error": {"Code": "SlowDown", "Message": "private-response"},
+        },
+        "GetObject",
+    )
+    monkeypatch.setattr(publish, "connect_db", MagicMock())
+    monkeypatch.setattr(publish, "aws_client", lambda *args, **kwargs: client)
+    monkeypatch.setattr(publish, "retry", partial(retry, sleep=lambda _: None))
+    assert publish.run(MagicMock(), "v6.0") is False
+    assert client.get_object.call_count == 4
+    assert "GetObject 요청 실패 (SlowDown)" in caplog.text
+    assert "private-response" not in caplog.text
 
 
 @pytest.fixture

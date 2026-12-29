@@ -23,6 +23,10 @@ log = logging.getLogger(__name__)
 CONTRACT = "v6.0"
 
 
+class _RetryableRequest(BundleError):
+    """개별 요청 대신 목록 확인부터 재시도할 오류."""
+
+
 def _verified(raw, kms, key_id):
     try:
         envelope = json.loads(raw)
@@ -160,17 +164,19 @@ def publish_delta(conn, s3, kms, *, bucket, key_id, tables, previous_contract):
             except aws.ClientError as error:
                 status = error.response["ResponseMetadata"]["HTTPStatusCode"]
                 code = error.response["Error"]["Code"]
+                reason = f"{error.operation_name} 요청 실패 ({code})"
                 if (
                     status >= 500
                     or status == 429
                     or code in ("SlowDown", "RequestTimeout", "ThrottlingException")
                 ):
-                    raise TimeoutError from error
-                raise BundleError(f"저장소 또는 서명 요청 실패 ({code})") from error
+                    raise _RetryableRequest(reason) from error
+                raise BundleError(reason) from error
 
         return retry(
             checked,
             on=(
+                _RetryableRequest,
                 TimeoutError,
                 ConnectionError,
                 aws.ConnectionError,
