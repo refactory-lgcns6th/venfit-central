@@ -78,9 +78,11 @@
 
 ### 업체 파일의 표
 
-중앙 DB v5.6 `c02_wire`의 18개 표, 98개 컬럼이다. 컬럼 이름과 형식은 [`tables.toml`](../bundle/tables.toml)이 기준이다. `jsonb`, `uuid`, `numeric` 열은 글자(string)로 나간다.
+중앙 DB v6.0 `c02_wire`의 19개 표, 121개 컬럼이다. 컬럼 이름과 형식은 [`tables.toml`](../bundle/tables.toml)이 기준이다. `jsonb`, `uuid`, `numeric` 열은 글자(string)로 나간다.
 
-`source`, `listing`, `product`, `listing_item`, `evidence`, `graph_schema_version`, `product_spec`, `expression`, `vendor`, `business_registration`, `business_status`, `source_vendor`, `site`, `supply_relation`, `site_capability`, `certification`, `financial_record`, `supply_summary`
+`source`, `listing`, `product`, `listing_item`, `evidence`, `graph_schema_version`, `product_spec`, `expression`, `vendor`, `business_registration`, `business_status`, `source_vendor`, `site`, `supply_relation`, `site_capability`, `certification`, `financial_record`, `metadata_fact`, `supply_summary`
+
+전환 중 수신기는 기존 전체본(18표 98열)과 신규 전체본(19표 121열)을 각각 검증하고 혼합 형식을 거부한다. 두 형식의 검증을 마친 뒤 신규 전체본을 발행한다. 이전 형식의 변경분은 신규 전체본에 적용하지 않는다. 복구할 때는 철회 대상을 확인하고 더 높은 판본의 전체본을 발행한다.
 
 `supply_summary`는 고객사 신호를 모은 결과다.
 
@@ -110,7 +112,7 @@
 
 ## 지금 만드는 것
 
-- `bundle` 명령은 [`tables.toml`](../bundle/tables.toml)에 적은 표 18개를 중앙 DB의 `c02_wire` 뷰에서 읽어 `vendor/full-vN.tar`를 만든다. 뷰가 읽는 준비 표(`c02_stage`)를 채우는 배치와 신호를 판정하는 배치는 아직 없다. 18개 표가 모두 비어 있으면 실패로 끝난다.
+- `bundle` 명령은 [`tables.toml`](../bundle/tables.toml)에 적은 표 19개를 중앙 DB의 `c02_wire` 뷰에서 읽어 `vendor/full-vN.tar`를 만든다. 뷰가 읽는 준비 표(`c02_stage`)를 채우는 배치와 신호를 판정하는 배치는 아직 없다. 19개 표가 모두 비어 있으면 실패로 끝난다.
 - 내용이 앞 버전과 같으면 새 묶음을 내지 않는다.
 - 그래프, 임베딩, 스키마 파일을 만드는 코드는 아직 없다. 목록에 이미 있으면 그대로 둔다.
 

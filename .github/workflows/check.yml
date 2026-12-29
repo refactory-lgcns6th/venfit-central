@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   workflow_call: # deploy.yml이 올리기 전에 같은 검사를 돌린다
+    secrets:
+      DOCS_READ_TOKEN:
+        required: true
 
 permissions:
   contents: read
@@ -20,6 +23,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.32"
+      - name: 중앙 V4 설치 파일 검증
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_READ_TOKEN }}
+        run: python3 -m common.v4 --ci
       - run: uv sync --locked
       - run: uv run ruff check
       - run: uv run ruff format --check
@@ -36,6 +43,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.32"
+      - name: 중앙 V4 설치 파일 검증
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_READ_TOKEN }}
+        run: python3 -m common.v4 --ci
       - run: uv run --locked python scripts/init_env.py
       - run: docker compose up -d --wait
       - run: uv run --env-file .env python scripts/local_aws.py
