@@ -20,17 +20,29 @@
 | 배포 API | 고객사 키를 확인하고 짧게 유효한 다운로드 주소(S3 서명 URL)를 준다. 고객사가 동의한 입고 신호와 동의·철회를 받는다 |
 | 중앙 DB | 중앙 DB v6.0 스키마(마이그레이션). 원장 `venfit`, 배포 준비 표 `c02_stage`, 배포용 뷰 `c02_wire` |
 
+## 업체 변경분 발행
+
+최초 전체본은 `bundle`로 발행한다. 직전 배포 계약이 v6.0임을 확인한 뒤에만
+`python -m common.cli bundle-delta --previous-contract v6.0`을 실행한다.
+목록에는 계약 번호가 없어 실행자가 확인해야 한다. 기존 서명 키에 대한 `kms:Verify` 권한도 필요하다.
+전체본부터 변경분을 순서대로 복원하므로 이력이 길수록 읽기와 임시 저장 비용이 커진다.
+변경분은 단일 S3 PUT 범위에서 발행한다.
+
+통신 장애는 최대 세 번 더 시도한다. 실패하면 관리자가 로그와 직전 목록, 파일 해시를 확인하고
+원인을 해결한 뒤 같은 명령을 다시 실행한다. 경로가 같은 파일은 내용이 같을 때만 재사용한다.
+목록이 없거나 파일이 손상돼도 전체본을 자동 발행하지 않는다.
+
 ## 폴더 구성
 
 ```
 common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 마이그레이션 실행, LLM 호출 틀, 로그, 재시도, 명령(cli)
 collector/     수집 공통 부품(가져오기, 원문 저장, 사업자번호 확인). (예정) 출처별 수집, 국세청 확인, 규칙 추출
-bundle/        배포 묶음 만들기 + 서명. 내보낼 표 19개는 tables.toml. (예정) 변경분, 그래프, 임베딩
+bundle/        업체 전체본·변경분 만들기 + 서명. 내보낼 표 19개는 tables.toml. (예정) 그래프, 임베딩
 api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
 migrations/    중앙 DB 테이블 SQL (V1__..., V2__...). V1은 LLM 호출 기록, V2는 중앙 DB v5.6, V3는 인덱스, V4는 중앙 DB v6.0
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
 scripts/       노트북 개발 환경 준비
-Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, check)
+Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, bundle-delta, check)
 compose.yaml   노트북 개발 환경
 ```
 

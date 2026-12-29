@@ -6,6 +6,7 @@ import os
 import sys
 from collections.abc import Callable, Sequence
 
+from bundle import publish
 from bundle import run as bundle
 from common import check, migrate
 from common.config import ConfigError, Settings, load_settings
@@ -35,7 +36,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name, (description, _) in COMMANDS.items():
         subparsers.add_parser(name, help=description)
-    command = parser.parse_args(argv).command
+    delta = subparsers.add_parser("bundle-delta", help="직전 업체 판본에 변경분 추가")
+    delta.add_argument("--previous-contract", required=True, help="직전 배포 계약 판본")
+    args = parser.parse_args(argv)
+    command = args.command
 
     try:
         settings = load_settings(os.environ)
@@ -45,7 +49,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     log.info("시작", extra={"command": command})
     try:
-        ok = COMMANDS[command][1](settings)
+        if command == "bundle-delta":
+            ok = publish.run(settings, args.previous_contract)
+        else:
+            ok = COMMANDS[command][1](settings)
     except Exception:
         log.exception("예상하지 못한 오류", extra={"command": command})
         ok = False
