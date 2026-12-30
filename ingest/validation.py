@@ -76,7 +76,7 @@ def roster(assignment, progress, meta, done, profile):
             and urlsplit(url).scheme in {"http", "https"}
             and urlsplit(url).hostname == profile.host
             and url.rstrip("/").endswith("/" + key.split(":")[1]),
-            "배정 상품 식별 오류",
+            "배정 상품 식별 오류. 설정 host와 배정표의 원문 주소, 상품 키를 대조하세요.",
         )
         if group.lstrip().startswith(("=", "+", "-", "@")):
             group = "'" + group
@@ -115,7 +115,10 @@ def read_archive(raw, profile):
             len(names) == len(set(names)) == len(REQUIRED) + 2 * COUNT and set(names) >= REQUIRED,
             "ZIP 파일 누락·중복",
         )
-        check(sum(i.file_size for i in z.infolist()) <= 32 * 1024**2, "ZIP 해제 크기 초과")
+        check(
+            sum(i.file_size for i in z.infolist()) <= 32 * 1024**2,
+            "ZIP 해제 크기 초과. 해제 후 32 MiB 이하인 1구간 완료본을 사용하세요.",
+        )
         seal = strict(z.read("integrity.json"))
         check(
             seal["version"] == "3.3" and set(seal["files"]) == set(names) - {"integrity.json"},
@@ -174,7 +177,10 @@ def check_report(item, report, scope, summary, refs, files, profile):
             ("parent", "상위 해시"),
         ):
             value = rec.get(attr)
-            check(row[col] == ("" if value is None else str(value)), "참조 대장 불일치")
+            check(
+                row[col] == ("" if value is None else str(value)),
+                f"참조 대장 불일치. {col} 열을 보고서와 대조하세요.",
+            )
         if i == 1:
             check(
                 rec["kind"] == "page"
@@ -201,7 +207,7 @@ def check_report(item, report, scope, summary, refs, files, profile):
             scripts = page.xpath("//script[@id=$sid]/text()", sid=profile.script_id)
             check(
                 len(scripts) == 1 and profile.product_id(strict(scripts[0])) == key.split(":")[1],
-                "HTML 상품 ID 불일치",
+                "HTML 상품 ID 불일치. 설정 script_id와 id_path를 원문 구조와 대조하세요.",
             )
             row["통합경로"] = path + ".html"
             continue
@@ -220,7 +226,7 @@ def check_report(item, report, scope, summary, refs, files, profile):
         parent = rec["parent_seq"]
         check(
             0 < parent < i and rec["parent"] and records[parent - 1]["sha256"] == rec["parent"],
-            "상위 참조 오류",
+            "상위 참조 오류. 참조 대장의 상위순번과 상위 해시를 보고서와 대조하세요.",
         )
         if rec["status"] == "중복 참조":
             same = rec["same_as"]
@@ -237,7 +243,10 @@ def check_report(item, report, scope, summary, refs, files, profile):
 
 def validate(archive, completion, assignment):
     done = strict(completion)
-    check(digest(archive) == done["zip_hash"], "완료 기록의 ZIP 해시 불일치")
+    check(
+        digest(archive) == done["zip_hash"],
+        "완료 기록의 ZIP 해시 불일치. 같은 구간의 ZIP과 완료 기록을 다시 복사하세요.",
+    )
     profile = load_profile()
     files, meta = read_archive(archive, profile)
     progress = table(files["progress.csv"])

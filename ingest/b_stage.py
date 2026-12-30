@@ -11,6 +11,7 @@ from pathlib import Path
 
 from lxml.etree import ParserError
 
+from .source_profile import ProfileError
 from .validation import ARCHIVE, STAGE, IntakeError, check, digest, validate
 
 
@@ -81,7 +82,7 @@ def verify_tree(root, files):
             "출력 손상 또는 다른 입력과 충돌",
         )
         found.add(name)
-    check(found == files.keys(), "출력 파일 누락")
+    check(found == files.keys(), "출력 파일 누락. 기존 폴더를 보존하고 새 출력 경로를 지정하세요.")
 
 
 def ingest(archive, done, assignment, output):
@@ -128,6 +129,27 @@ def ingest(archive, done, assignment, output):
     return "created", stats
 
 
+def failure_reason(exc):
+    # 입력값이 포함될 수 있는 외부 예외의 메시지는 출력하지 않는다.
+    if isinstance(exc, (IntakeError, ProfileError)):
+        return str(exc)
+    if isinstance(exc, KeyError) and exc.args == ("VENFIT_B_PROFILE",):
+        return "VENFIT_B_PROFILE에 설정 파일 경로를 지정하세요."
+    if isinstance(exc, (zipfile.BadZipFile, zlib.error, EOFError)):
+        return "ZIP을 읽을 수 없습니다. 원본에서 완료본을 다시 복사하세요."
+    if isinstance(exc, RecursionError):
+        return "JSON 중첩이 너무 깊습니다. 완료 기록과 ZIP 내부 자료의 구조를 확인하세요."
+    if isinstance(exc, json.JSONDecodeError):
+        return "입력 JSON 문법을 확인하세요. 완료 기록과 ZIP 내부 자료를 대조하세요."
+    if isinstance(exc, UnicodeDecodeError):
+        return "입력 문자를 읽을 수 없습니다. 배정표와 원문의 UTF-8 인코딩을 확인하세요."
+    if isinstance(exc, csv.Error):
+        return "CSV를 읽을 수 없습니다. 배정표와 ZIP 내부 대장의 열과 따옴표를 확인하세요."
+    if isinstance(exc, OSError):
+        return "파일 접근 실패. 입력 파일 위치와 출력 폴더의 쓰기 권한을 확인하세요."
+    return "입력 형식 오류. 완료 기록과 배정표, ZIP 내부 자료의 필수 항목을 확인하세요."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("archive", "done", "assignment", "output"):
@@ -149,9 +171,7 @@ def main():
         zlib.error,
         EOFError,
     ) as exc:
-        # 원문, 로컬 경로, URL 등 입력 내용을 로그에 남기지 않는다.
-        reason = str(exc) if isinstance(exc, IntakeError) else type(exc).__name__
-        parser.exit(1, f"인수 실패 ({reason})\n")
+        parser.exit(1, f"인수 실패 ({failure_reason(exc)})\n")
     print(json.dumps({"result": status, **stats}, ensure_ascii=False))
 
 

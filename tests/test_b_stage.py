@@ -102,6 +102,77 @@ main()
         self.assertEqual(json.loads(result.stdout)["result"], "created")
         self.assertNotIn("example.invalid", result.stdout + result.stderr)
 
+    def assert_cli_failure(self, inputs, hint):
+        before = snapshot(self.out) if self.out.exists() else None
+        archive, done, plan = inputs
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-X",
+                "utf8",
+                "-m",
+                "ingest.b_stage",
+                "--archive",
+                archive,
+                "--done",
+                done,
+                "--assignment",
+                plan,
+                "--output",
+                self.out,
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(hint, result.stderr)
+        for secret in (str(self.source), "example.invalid", "private-value", "Traceback"):
+            self.assertNotIn(secret, result.stderr)
+        self.assertEqual(snapshot(self.out) if self.out.exists() else None, before)
+
+    def test_cli_profile_guidance(self):
+        args = self.build()
+        path = Path(os.environ["VENFIT_B_PROFILE"])
+        profile = json.loads(path.read_bytes())
+        path.unlink()
+        self.assert_cli_failure(args, "설정 파일을 찾을 수 없습니다")
+        for data, hint in (
+            (b'{"private-value":', "설정 JSON"),
+            (b"{}", "필수 설정 항목"),
+            (encode({**profile, "source": "../private-value"}), "설정 source"),
+            (encode({**profile, "host": "example.invalid.invalid"}), "설정 host"),
+            (encode({**profile, "id_path": ["private-value"]}), "id_path"),
+            (encode({**profile, "script_id": ""}), "script_id"),
+            (encode({**profile, "document_suffix": ""}), "document_suffix"),
+        ):
+            with self.subTest(hint=hint):
+                path.write_bytes(data)
+                self.assert_cli_failure(args, hint)
+
+    def test_cli_input_guidance(self):
+        args = self.build()
+        archive, done, plan = args
+        self.out.mkdir()
+        self.assert_cli_failure(args, "새 출력 경로")
+        self.out.rmdir()
+        plan.write_bytes(b"\xffprivate-value")
+        self.assert_cli_failure(args, "UTF-8")
+        archive.write_bytes(archive.read_bytes()[:20])
+        self.assert_cli_failure(args, "ZIP 해시")
+        done.write_bytes(
+            encode(dict(json.loads(done.read_bytes()), zip_hash=sha(archive.read_bytes())))
+        )
+        self.assert_cli_failure(args, "ZIP을 읽을 수 없습니다")
+        done.write_bytes(b"[" * 3000 + b"]" * 3000)
+        self.assert_cli_failure(args, "중첩")
+        self.files["references.csv"] = self.files["references.csv"].replace(b",,,,1,", b",,,,,", 1)
+        self.assert_cli_failure(self.build(), "상위순번")
+        self.files["gaps.csv"] = b"x" * (32 * 1024**2)
+        self.assert_cli_failure(self.build(), "32 MiB")
+
     def test_private_profile_required(self):
         args = self.build()
         with patch.dict(os.environ):
