@@ -244,7 +244,7 @@ def test_unchanged_vendor_is_not_published_again(target):
 
 
 @pytest.mark.services
-def test_other_datasets_stay_and_versions_are_separate(target):
+def test_vendor_only_full_rejects_recommendation_manifest(target):
     conn, s3, kms, options = target
     schemas = [{"spec_type": "bolt", "key": "schema/bolt.json", "sha256": "0"}]
     graph = {"full": entry(1, "graph/base-v1.dump"), "deltas": [entry(2, "graph/delta-v2.cypher")]}
@@ -258,12 +258,9 @@ def test_other_datasets_stay_and_versions_are_separate(target):
     body = sign(kms, options["key_id"], payload)
     s3.put_object(Bucket=options["bucket"], Key="manifest.json", Body=body)
 
-    assert publish_vendor(conn, s3, kms, **options) == 13
-    data = current(s3, options["bucket"])
-    assert (data["bundle_version"], data["schemas"]) == (13, schemas)
-    assert data["datasets"]["graph"] == graph
-    assert data["datasets"]["vendor"]["full"]["key"] == "vendor/full-v6.tar"
-    assert data["datasets"]["vendor"]["deltas"] == []
+    with pytest.raises(BundleError, match="함께 발행"):
+        publish_vendor(conn, s3, kms, **options)
+    assert read(s3, options["bucket"], "manifest.json") == body
 
 
 @pytest.mark.services
