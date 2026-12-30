@@ -31,6 +31,17 @@ COMMANDS: dict[str, tuple[str, Callable[[Settings], bool]]] = {
 }
 
 
+def _review_prefix(value):
+    prefix = value.removesuffix("/")
+    if (
+        not prefix.isprintable()
+        or "\\" in prefix
+        or any(part.strip() in {"", ".", ".."} for part in prefix.split("/"))
+    ):
+        raise argparse.ArgumentTypeError("RAW_BUCKET 안의 작업 폴더 경로 필요")
+    return prefix
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     setup_logging()
     parser = argparse.ArgumentParser(prog="venfit-central")
@@ -40,12 +51,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     package = subparsers.add_parser(
         "bundle-review", help="추천 자료 검수 폴더 생성", allow_abbrev=False
     )
-    package.add_argument("--preview", required=True, help="bundle-preview 성공 로그 파일")
-    package.add_argument("--input-dir", required=True, help="추천 자료 입력 폴더")
-    package.add_argument("--output-dir", required=True, help="새로 만들 검수 폴더")
+    package.add_argument("--preview", help="bundle-preview 성공 로그 파일")
+    package.add_argument("--input-dir", help="추천 자료 입력 폴더")
+    package.add_argument("--output-dir", help="새로 만들 검수 폴더")
     delta = subparsers.add_parser("bundle-delta", help="직전 업체 판본에 변경분 추가")
     delta.add_argument("--previous-contract", required=True, help="직전 배포 계약 판본")
     plan = subparsers.add_parser("bundle-preview", help="발행 전 업체 판본과 전체본 해시 확인")
+    for cmd in (plan, package):
+        cmd.add_argument("--s3-prefix", type=_review_prefix, help="RAW_BUCKET 안의 작업 폴더 경로")
     assets = subparsers.add_parser(
         "bundle-assets", help="검수한 업체와 추천 자료 통합 발행", allow_abbrev=False
     )
@@ -59,6 +72,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         mode.add_argument("--previous-contract", help="직전 배포 계약 판본")
     args = parser.parse_args(argv)
     command = args.command
+    if command == "bundle-review":
+        local = (args.preview, args.input_dir, args.output_dir)
+        if args.s3_prefix is None and not all(local):
+            package.error("로컬 미리보기와 입력·출력 폴더 또는 --s3-prefix 필요")
+        if args.s3_prefix is not None and any(v is not None for v in local):
+            package.error("로컬 경로와 --s3-prefix 동시 사용 불가")
 
     try:
         settings = load_settings(os.environ)
@@ -66,12 +85,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.error(str(error))
         return 1
 
+    if getattr(args, "s3_prefix", None) and (
+        not settings.raw_bucket or settings.raw_bucket == settings.bundle_bucket
+    ):
+        log.error("별도 RAW_BUCKET 설정 필요")
+        return 1
+
     log.info("시작", extra={"command": command})
     try:
         if command == "bundle-assets":
             ok = assets_cli.run(settings, args)
         elif command == "bundle-preview":
-            ok = preview.run(settings, args.initial, args.previous_contract)
+            ok = preview.run(settings, args.initial, args.previous_contract, args.s3_prefix)
         elif command == "bundle-delta":
             ok = publish.run(settings, args.previous_contract)
         elif command == "bundle-review":
