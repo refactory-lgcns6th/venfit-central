@@ -55,7 +55,7 @@ api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
 migrations/    중앙 DB 테이블 SQL (V1__..., V2__...). V1은 LLM 호출 기록, V2는 중앙 DB v5.6, V3는 인덱스, V4는 중앙 DB v6.0
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
 scripts/       노트북 개발 환경 준비
-Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, bundle-delta, check)
+Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, bundle-delta, bundle-preview, bundle-assets, check)
 compose.yaml   노트북 개발 환경
 ```
 
@@ -69,6 +69,29 @@ compose.yaml   노트북 개발 환경
 4. 바뀐 파일만 조건부 저장하고 해시를 검증한 뒤 서명 목록을 한 번 교체한다. 실패 후 같은 입력으로 다시 실행하면 일치하는 파일을 재사용한다. 다른 내용이 같은 경로에 있으면 중단한다.
 
 업체 스냅샷 재생성과 비교에는 임시 공간이 필요하다. 고객사 내부의 적용 순서는 별도다.
+
+#### 검수 폴더로 실행하기
+
+`bundle-assets`는 설정한 버킷에 파일과 서명 목록을 **실제로 발행**한다. 판본 확인만 필요하면 `bundle-preview`를 사용한다. 검수 자료는 저장소·이미지 밖의 읽기 전용 폴더에 둔다.
+
+```bash
+# 최초 공급
+python -m common.cli bundle-assets --review-dir "$REVIEW_DIR" --review-sha256 "$REVIEW_SHA256" --initial
+# 기존 목록 갱신
+python -m common.cli bundle-assets --review-dir "$REVIEW_DIR" --review-sha256 "$REVIEW_SHA256" --previous-contract v6.0
+```
+
+두 명령 중 해당하는 하나만 실행한다. `REVIEW_SHA256`에는 검수자가 별도로 전달한 `review.json` 원본 바이트의 SHA-256(소문자 64자리)을 넣는다. 실행할 폴더에서 직접 계산한 값으로 검수 확인을 대신하지 않는다.
+
+| 폴더 안 파일 | 입력 |
+|---|---|
+| `review.json` | UTF-8 객체. `bundle-preview`의 `vendor_version`·`vendor_sha256`, `graph`, 규격 문서 배열 `schemas`, `model_id`, `dimension`, `embedding_version`, `vectors_sha256` |
+| `graph.dump` 또는 `graph.cypher` | `graph.delta`가 false이면 복원 검수한 덤프, true이면 적용 검수한 변경문 |
+| `vectors.jsonl` | UTF-8 한 줄에 `term_id`, `definition`, `vector`를 가진 객체 하나. UUID 오름차순. 줄바꿈까지 포함한 파일 해시를 `vectors_sha256`에 기록 |
+
+`graph`에는 파일의 `sha256`, `version`, `delta`, 이름 배열 `labels`·`relationships`, 적용 후 건수 `nodes`·`edges`를 넣는다. `schemas`에는 각 규격의 `specType`, `graphSchemaVersionId`, `nodes`, `relations`, `properties`, `units`를 넣는다. 모델과 차원은 실행 환경과 일치해야 한다.
+
+명령은 검수 목록과 파일의 일치 여부를 확인한다. 그래프 복원과 변경문 안전성 검수는 목록 승인 전에 수행한다. 실행 중 미리보기와 발행은 같은 잠금을 쓴다. 실패하면 마지막 정상 목록을 확인하고 원인 해소 후 같은 입력으로 재시도한다. 충돌한 파일은 덮어쓰지 않는다.
 
 ## 노트북에서 돌리기
 

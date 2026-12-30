@@ -236,3 +236,62 @@ def test_failed_snapshot_preserves_previous_and_releases_lock(ledger, database, 
         ledger.execute("update venfit.evidence set locator=%s where evidence_id=2", (LOCATIONS[2],))
         prepare_approved(second, ids, approved_locators=LOCATIONS)
         assert write_vendor_tar(second, tables, tmp_path)[1] == digest
+
+
+@pytest.mark.services
+def test_approved_snapshot_to_assets_cli(ledger, database, tmp_path, monkeypatch, env, capsys):
+    import json
+
+    import boto3
+    from moto import mock_aws
+    from test_assets import BUCKET, MODEL, LocalKey, read
+    from test_assets_cli import digest, prepare
+
+    from bundle import assets_cli, preview
+    from bundle.manifest import read_payload
+    from common import cli
+
+    prepare_approved(ledger, approvals(), approved_locators=LOCATIONS)
+    env.update(
+        BUNDLE_BUCKET=BUCKET,
+        SIGNING_KEY_ID="local",
+        EMBEDDING_MODEL_ID=MODEL,
+        EMBEDDING_DIMENSIONS="2",
+    )
+    monkeypatch.setattr(cli.os, "environ", env)
+    with mock_aws():
+        s3 = boto3.client("s3", region_name="us-east-1")
+        s3.create_bucket(Bucket=BUCKET)
+        clients = {"s3": s3, "kms": LocalKey()}
+        for module in (preview, assets_cli):
+            monkeypatch.setattr(module, "connect_db", lambda _, **kw: connect_db(database, **kw))
+            monkeypatch.setattr(module, "aws_client", lambda _, name, **kw: clients[name])
+        assert cli.main(["bundle-preview", "--initial"]) == 0
+        plan = json.loads(capsys.readouterr().out.splitlines()[-2])
+        doc = prepare(tmp_path)
+        doc["schemas"] = [dict(doc["schemas"][0], graphSchemaVersionId=1)]
+        row = json.dumps(dict(term_id=TERM, definition="합성 정의", vector=[1.0, 0.0])).encode()
+        (tmp_path / "vectors.jsonl").write_bytes(row)
+        doc.update(
+            vendor_version=plan["vendor_version"],
+            vendor_sha256=plan["vendor_sha256"],
+            vectors_sha256=digest(row),
+        )
+        raw = json.dumps(doc).encode()
+        (tmp_path / "review.json").write_bytes(raw)
+        assert (
+            cli.main(
+                [
+                    "bundle-assets",
+                    "--initial",
+                    "--review-dir",
+                    str(tmp_path),
+                    "--review-sha256",
+                    digest(raw),
+                ]
+            )
+            == 0
+        )
+        data = read_payload(read(s3))
+        assert data["datasets"]["vendor"]["full"]["sha256"] == plan["vendor_sha256"]
+        assert set(data["datasets"]) == {"vendor", "graph", "term_embedding"}
