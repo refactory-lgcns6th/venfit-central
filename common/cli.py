@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 
 from bundle import assets_cli, preview, publish
 from bundle import run as bundle
+from bundle.review import run as review_package
 from common import check, migrate
 from common.config import ConfigError, Settings, load_settings
 from common.logs import setup_logging
@@ -36,6 +37,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name, (description, _) in COMMANDS.items():
         subparsers.add_parser(name, help=description)
+    package = subparsers.add_parser(
+        "bundle-review", help="추천 자료 검수 폴더 생성", allow_abbrev=False
+    )
+    package.add_argument("--preview", required=True, help="bundle-preview 성공 로그 파일")
+    package.add_argument("--input-dir", required=True, help="추천 자료 입력 폴더")
+    package.add_argument("--output-dir", required=True, help="새로 만들 검수 폴더")
     delta = subparsers.add_parser("bundle-delta", help="직전 업체 판본에 변경분 추가")
     delta.add_argument("--previous-contract", required=True, help="직전 배포 계약 판본")
     plan = subparsers.add_parser("bundle-preview", help="발행 전 업체 판본과 전체본 해시 확인")
@@ -65,6 +72,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             ok = preview.run(settings, args.initial, args.previous_contract)
         elif command == "bundle-delta":
             ok = publish.run(settings, args.previous_contract)
+        elif command == "bundle-review":
+            ok = review_package(settings, args)
         else:
             ok = COMMANDS[command][1](settings)
     except Exception:

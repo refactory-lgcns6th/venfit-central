@@ -45,6 +45,31 @@
 직전 목록 서명 검증과 업체 파일 복원에는 읽기 권한과 KMS 검증 권한이 필요하다.
 임시 파일은 종료 시 정리한다. 판본을 예약하지 않으므로 발행 시 두 값을 다시 대조한다.
 
+## 추천 자료 검수 폴더 만들기
+
+`bundle-preview` 한 번의 성공 로그 전체를 UTF-8 JSON Lines로 저장한다.
+첫 공급 예시이며 기존 목록이 있으면 첫 명령의 `--initial`을 `--previous-contract v6.0`으로 바꾼다.
+
+```sh
+python -m common.cli bundle-preview --initial > preview.jsonl
+python -m common.cli bundle-review --preview preview.jsonl --input-dir candidate --output-dir review-1
+```
+
+입력 폴더에 아래 세 파일을 준비한다. JSON과 JSON Lines는 UTF-8을 사용한다.
+
+- `metadata.json`에 `graph`, `schemas`, `model_id`, `dimension`, `embedding_version`을 넣는다.
+  `graph`에는 `version`, `delta`(불리언), `labels`와 `relationships`(이름 배열), 적용 후 `nodes`와 `edges`(건수)를 기록한다.
+  `schemas`는 규격별로 `specType`, 공개된 `graphSchemaVersionId`, `nodes`, `relations`, `properties`, `units`를 담은 문서 배열이다.
+- `delta`가 거짓이면 `graph.dump`, 참이면 `graph.cypher`를 제공한다. 최초 공급은 그래프 전체본과 임베딩 모두 1판부터 시작한다.
+- `vectors.jsonl`은 공개 표현마다 한 행씩 `term_id`(소문자 UUID 오름차순), `definition`, `vector`(숫자 배열)를 담는다. 모델과 차원은 배치 설정과 일치해야 한다.
+
+`bundle-review`는 AWS 호출 없이 읽기 전용 DB에서 업체 전체본을 다시 만들어 해시와 공개 표현·정의, 스키마 판본을 대조한다.
+임시 전체본과 검수 자료를 저장할 수 있는 접근 제한된 상위 폴더에서 실행한다. 기존 출력 경로는 덮어쓰지 않는다.
+성공하면 새 폴더 안에 그래프 파일, 정의 원문이 포함된 벡터 파일, 두 파일의 해시와 업체 판본·해시가 든 `review.json`이 생긴다.
+
+로그의 `review_sha256`은 검수 후보 식별값이다. 검수자는 그래프 복원 결과와 자료를 확인하고 목록의 SHA-256을 별도로 계산해 대조한다.
+생성만으로 승인·서명·발행되지 않는다. 직전 발행 이력과의 판본 연속성 및 실제 업체 판본은 발행 시 다시 확인한다.
+
 ## 폴더 구성
 
 ```

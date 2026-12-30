@@ -171,6 +171,34 @@ def ledger(database):
 
 
 @pytest.mark.services
+def test_review_matches_approved_snapshot(ledger, database, tmp_path, monkeypatch, env):
+    from test_assets import MODEL
+    from test_review import inputs, preview_log, write_plan
+
+    from bundle import review
+    from bundle.run import BundleError
+    from common.config import load_settings
+
+    source, plan, output = tmp_path / "source", tmp_path / "plan", tmp_path / "review"
+    prepare_approved(ledger, approvals(), approved_locators=LOCATIONS)
+    inputs(source, term=TERM, schema_id=1)
+    events = preview_log()
+    events[1]["vendor_sha256"] = write_vendor_tar(ledger, load_tables(), tmp_path)[1]
+    write_plan(plan, events)
+    settings = load_settings(dict(env, EMBEDDING_MODEL_ID=MODEL, EMBEDDING_DIMENSIONS="2"))
+    monkeypatch.setattr(review, "connect_db", lambda _, **kw: connect_db(database, **kw))
+    assert review.prepare(settings, plan, source, output)["vectors"] == 1
+    before = (output / "review.json").read_bytes()
+    prepare_approved(
+        ledger, approvals() | {"supply_relation": [], "evidence": [1]}, approved_locators={1: "p1"}
+    )
+    with pytest.raises(BundleError, match="업체 전체본 변경"):
+        review.prepare(settings, plan, source, tmp_path / "stale")
+    assert not (tmp_path / "stale").exists()
+    assert (output / "review.json").read_bytes() == before
+
+
+@pytest.mark.services
 def test_replay_withdrawal_and_role_evidence(ledger, tmp_path):
     ids = approvals()
     tables = load_tables()
