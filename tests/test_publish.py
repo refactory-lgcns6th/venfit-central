@@ -68,10 +68,9 @@ def job(tmp_path, monkeypatch):
             payload = build_payload(
                 bundle_version=8,
                 created_at=datetime.now(UTC),
-                schemas=[{"version": 3}],
+                schemas=[],
                 datasets={
                     "vendor": {"full": entry, "deltas": deltas},
-                    "graph": {"full": {"version": 4}, "deltas": []},
                 },
             )
             s3.put_object(Bucket=BUCKET, Key=MANIFEST_KEY, Body=sign(kms, "trusted", payload))
@@ -90,13 +89,13 @@ def job(tmp_path, monkeypatch):
         yield s3, run, manifest
 
 
-def test_replay_preserves_other_datasets_and_skips_unchanged(job, tmp_path, monkeypatch):
+def test_vendor_only_replay_skips_unchanged(job, tmp_path, monkeypatch):
     s3, run, _ = job
     before = read_payload(get(s3, MANIFEST_KEY))
     assert run() == 9
     after = read_payload(get(s3, MANIFEST_KEY))
     assert after["schemas"] == before["schemas"]
-    assert after["datasets"]["graph"] == before["datasets"]["graph"]
+    assert set(after["datasets"]) == {"vendor"}
     change = tmp_path / "delta.tar"
     change.write_bytes(get(s3, DELTA))
     assert_replay(

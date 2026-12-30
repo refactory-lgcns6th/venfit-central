@@ -14,7 +14,7 @@ from botocore import exceptions as aws
 from bundle.delta import write_vendor_delta
 from bundle.manifest import ALGORITHM, ManifestError, build_payload, read_payload, sign
 from bundle.restore import restore
-from bundle.run import MANIFEST_KEY, BundleError, write_vendor_tar
+from bundle.run import MANIFEST_KEY, BundleError, _store, require_vendor_only, write_vendor_tar
 from bundle.tables import TablesError, load_tables
 from common.clients import LockedError, advisory_lock, aws_client, connect_db
 from common.retry import retry
@@ -88,19 +88,6 @@ def _baseline(s3, bucket, vendor, tables, root):
     return base, number + len(vendor["deltas"]) + 1
 
 
-def _store(s3, bucket, key, path, sha):
-    try:
-        with closing(s3.get_object(Bucket=bucket, Key=key)["Body"]) as body:
-            digest = hashlib.sha256()
-            while block := body.read(1024 * 1024):
-                digest.update(block)
-            if digest.hexdigest() != sha:
-                raise BundleError("같은 경로에 다른 변경분이 있다")
-    except s3.exceptions.NoSuchKey:
-        with path.open("rb") as file:
-            s3.put_object(Bucket=bucket, Key=key, Body=file, IfNoneMatch="*")
-
-
 def publish_delta(conn, s3, kms, *, bucket, key_id, tables, previous_contract):
     """같은 DB 스냅샷으로 재시도한다. 목록의 저장 응답이 유실되면 서명한 원본과 대조한다."""
     if previous_contract != CONTRACT or not tables:
@@ -115,6 +102,7 @@ def publish_delta(conn, s3, kms, *, bucket, key_id, tables, previous_contract):
             with closing(answer["Body"]) as body:
                 raw = body.read()
             payload = _verified(raw, kms, key_id)
+            require_vendor_only(payload)
             vendor = payload["datasets"].get("vendor")
             if etag is None:
                 etag = answer["ETag"]
@@ -158,32 +146,36 @@ def publish_delta(conn, s3, kms, *, bucket, key_id, tables, previous_contract):
             )
             return number
 
-        def checked():
-            try:
-                return attempt()
-            except aws.ClientError as error:
-                status = error.response["ResponseMetadata"]["HTTPStatusCode"]
-                code = error.response["Error"]["Code"]
-                reason = f"{error.operation_name} 요청 실패 ({code})"
-                if (
-                    status >= 500
-                    or status == 429
-                    or code in ("SlowDown", "RequestTimeout", "ThrottlingException")
-                ):
-                    raise _RetryableRequest(reason) from error
-                raise BundleError(reason) from error
+        return _retry_requests(attempt)
 
-        return retry(
-            checked,
-            on=(
-                _RetryableRequest,
-                TimeoutError,
-                ConnectionError,
-                aws.ConnectionError,
-                aws.HTTPClientError,
-                aws.IncompleteReadError,
-            ),
-        )
+
+def _retry_requests(attempt):
+    def checked():
+        try:
+            return attempt()
+        except aws.ClientError as error:
+            status = error.response["ResponseMetadata"]["HTTPStatusCode"]
+            code = error.response["Error"]["Code"]
+            reason = f"{error.operation_name} 요청 실패 ({code})"
+            if (
+                status >= 500
+                or status == 429
+                or code in ("SlowDown", "RequestTimeout", "ThrottlingException")
+            ):
+                raise _RetryableRequest(reason) from error
+            raise BundleError(reason) from error
+
+    return retry(
+        checked,
+        on=(
+            _RetryableRequest,
+            TimeoutError,
+            ConnectionError,
+            aws.ConnectionError,
+            aws.HTTPClientError,
+            aws.IncompleteReadError,
+        ),
+    )
 
 
 def run(settings, previous_contract):
