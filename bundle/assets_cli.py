@@ -3,10 +3,12 @@
 import hashlib
 import json
 import logging
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from bundle.assets import GraphFile, publish_assets
-from bundle.publish import CONTRACT
+from bundle.publish import CONTRACT, _download
 from bundle.run import BundleError
 from common.clients import aws_client, connect_db
 
@@ -45,8 +47,16 @@ def _vectors(path, expected):
         raise BundleError("벡터 파일 해시 불일치")
 
 
-def _inputs(settings, directory, expected):
-    raw = _file(directory, "review.json").read_bytes()
+def _inputs(settings, directory, expected, *, s3, prefix):
+    def file(name, sha256):
+        # 목록의 경로를 신뢰하지 않고 두 입력 방식에 같은 고정 파일명만 사용한다.
+        if prefix is not None:
+            key = f"{prefix}/{name}"
+            if _download(s3, settings.raw_bucket, key, directory / name) != sha256:
+                raise BundleError(f"검수 파일 해시 불일치 ({name})")
+        return _file(directory, name)
+
+    raw = file("review.json", expected).read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected:
         raise BundleError("검수 목록 해시 불일치")
     review = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
@@ -73,7 +83,9 @@ def _inputs(settings, directory, expected):
         if not isinstance(names, list) or len(set(names)) != len(names):
             raise BundleError("그래프 이름 목록 오류")
         info[field] = tuple(names)
-    path = _file(directory, "graph.cypher" if info["delta"] else "graph.dump")
+    if type(info["delta"]) is not bool:
+        raise BundleError("그래프 종류 오류")
+    path = file("graph.cypher" if info["delta"] else "graph.dump", info["sha256"])
     graph = GraphFile(path=path, **info)
 
     def checked(_path, dataset, vendor_sha256):
@@ -86,7 +98,8 @@ def _inputs(settings, directory, expected):
             and entry["relationship_count"] == graph.edges
         )
 
-    vectors = _vectors(_file(directory, "vectors.jsonl"), review.pop("vectors_sha256"))
+    vectors_sha = review.pop("vectors_sha256")
+    vectors = _vectors(file("vectors.jsonl", vectors_sha), vectors_sha)
     return dict(**review, graph=graph, check_graph=checked, vectors=vectors)
 
 
@@ -95,12 +108,29 @@ def run(settings, args):
         log.error("DB 주소가 없다")
         return False
     try:
-        inputs = _inputs(settings, Path(args.review_dir), args.review_sha256)
-        with connect_db(settings.db, autocommit=True) as conn:
+        with ExitStack() as stack:
+            prefix = args.review_s3_prefix
+            s3 = None
+            if prefix is None:
+                directory = Path(args.review_dir)
+            else:
+                prefix = prefix.removesuffix("/")
+                if (
+                    not prefix.isprintable()
+                    or "\\" in prefix
+                    or any(part.strip() in {"", ".", ".."} for part in prefix.split("/"))
+                ):
+                    raise BundleError("RAW_BUCKET 안의 검수 폴더 경로 오류")
+                directory = Path(stack.enter_context(TemporaryDirectory()))
+                s3 = aws_client(settings, "s3", max_retries=0)
+            inputs = _inputs(settings, directory, args.review_sha256, s3=s3, prefix=prefix)
+            # 벡터 검증이 행 중간에서 멈춰도 임시 폴더보다 파일을 먼저 닫는다.
+            stack.callback(inputs["vectors"].close)
+            conn = stack.enter_context(connect_db(settings.db, autocommit=True))
             conn.read_only = True
             number = publish_assets(
                 conn,
-                aws_client(settings, "s3", max_retries=0),
+                s3 or aws_client(settings, "s3", max_retries=0),
                 aws_client(settings, "kms", max_retries=0),
                 bucket=settings.bundle_bucket,
                 key_id=settings.signing_key_id,
