@@ -27,6 +27,7 @@ MANIFEST_KEY = "manifest.json"
 # 배포용 뷰만 있는 스키마. venfit(원장)과 c02_stage(준비 표)는 읽지 않는다
 SCHEMA = "c02_wire"
 ROWS_PER_BATCH = 10_000
+PART_SIZE = 16 * 1024 * 1024
 
 
 class BundleError(Exception):
@@ -60,6 +61,27 @@ def write_table(conn: psycopg.Connection, table: Table, path: Path) -> int:
     return count
 
 
+def _multipart(s3, bucket, key, path, size):
+    # 전체 파일이 한 번에 메모리에 오르지 않도록 최대 10,000개로 나눈다.
+    chunk = max(PART_SIZE, (size + 9999) // 10000)
+    upload = s3.create_multipart_upload(Bucket=bucket, Key=key)
+    args = dict(Bucket=bucket, Key=key, UploadId=upload["UploadId"])
+    parts = []
+    try:
+        with path.open("rb") as file:
+            while data := file.read(chunk):
+                number = len(parts) + 1
+                part = s3.upload_part(**args, PartNumber=number, Body=data)
+                parts.append({"PartNumber": number, "ETag": part["ETag"]})
+        s3.complete_multipart_upload(**args, MultipartUpload={"Parts": parts}, IfNoneMatch="*")
+    except Exception:
+        try:
+            s3.abort_multipart_upload(**args)
+        except Exception:
+            log.warning("분할 업로드 정리 결과 확인 필요")
+        raise
+
+
 def _store(s3, bucket, key, path, sha):
     try:
         with closing(s3.get_object(Bucket=bucket, Key=key)["Body"]) as body:
@@ -69,6 +91,9 @@ def _store(s3, bucket, key, path, sha):
             if digest.hexdigest() != sha:
                 raise BundleError("같은 경로에 다른 변경분이 있다")
     except s3.exceptions.NoSuchKey:
+        size = path.stat().st_size
+        if size > PART_SIZE:
+            return _multipart(s3, bucket, key, path, size)
         with path.open("rb") as file:
             s3.put_object(Bucket=bucket, Key=key, Body=file, IfNoneMatch="*")
 

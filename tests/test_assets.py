@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from moto import mock_aws
 
 from bundle import publish
+from bundle import run as writer
 from bundle.assets import GraphFile, publish_assets
 from bundle.manifest import ManifestError, read_payload, sign
 from bundle.publish import publish_delta
@@ -496,3 +497,31 @@ def test_combined_and_separate_writers_share_real_lock(database, job):
                     previous_contract="v6.0",
                 )
     assert read(s3) == before
+
+
+def test_multipart_retry_and_no_overwrite(job, tmp_path, monkeypatch):
+    _, s3, _ = job
+    monkeypatch.setattr(writer, "PART_SIZE", 5 * 1024 * 1024)
+    path = tmp_path / "large.tar"
+    path.write_bytes(b"x" * (writer.PART_SIZE + 1))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    key = "vendor/full-v3.tar"
+    complete = s3.complete_multipart_upload
+
+    def fail(**kwargs):
+        assert kwargs["IfNoneMatch"] == "*"
+        assert len(kwargs["MultipartUpload"]["Parts"]) == 2
+        raise TimeoutError
+
+    monkeypatch.setattr(s3, "complete_multipart_upload", fail)
+    with pytest.raises(TimeoutError):
+        writer._store(s3, BUCKET, key, path, sha)
+    assert not s3.list_multipart_uploads(Bucket=BUCKET).get("Uploads")
+    monkeypatch.setattr(s3, "complete_multipart_upload", complete)
+    writer._store(s3, BUCKET, key, path, sha)
+    assert read(s3, key) == path.read_bytes()
+    monkeypatch.setattr(s3, "create_multipart_upload", MagicMock())
+    writer._store(s3, BUCKET, key, path, sha)
+    with pytest.raises(BundleError):
+        writer._store(s3, BUCKET, key, path, "0" * 64)
+    s3.create_multipart_upload.assert_not_called()
