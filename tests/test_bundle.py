@@ -292,3 +292,17 @@ def test_large_table_is_read_in_batches(target, monkeypatch):
     publish_vendor(conn, s3, kms, **options)
     files = open_tar(read(s3, options["bucket"], "vendor/full-v1.tar"))
     assert files["items.parquet"]["id"].to_pylist() == list(range(1, 51))
+
+
+@pytest.mark.services
+def test_preview_with_read_only_connection(target):
+    from bundle.preview import preview_vendor
+
+    conn, s3, kms, options = target
+    assert publish_vendor(conn, s3, kms, **options) == 1
+    conn.read_only = True
+    before = read(s3, options["bucket"], "manifest.json")
+    version, digest, status = preview_vendor(conn, s3, kms, previous_contract="v6.0", **options)
+    assert (version, status) == (1, "unchanged")
+    assert digest == read_payload(before)["datasets"]["vendor"]["full"]["sha256"]
+    assert read(s3, options["bucket"], "manifest.json") == before

@@ -32,6 +32,17 @@
 원인을 해결한 뒤 같은 명령을 다시 실행한다. 경로가 같은 파일은 내용이 같을 때만 재사용한다.
 목록이 없거나 파일이 손상돼도 전체본을 자동 발행하지 않는다.
 
+## 발행 전 업체 판본 확인
+
+최초 공급은 `python -m common.cli bundle-preview --initial`로 확인한다.
+기존 목록이 있으면 직전 계약을 확인하고 `python -m common.cli bundle-preview --previous-contract v6.0`을 실행한다.
+최초 모드에서 목록이 있거나 갱신 모드에서 목록이 없으면 중단한다.
+
+성공 로그의 `vendor_version`과 `vendor_sha256`은 검수 대상 판본과 현재 전체본 TAR의 SHA-256이다.
+`status`는 최초(initial), 변경 없음(unchanged), 변경 있음(changed) 중 하나다.
+직전 목록 서명 검증과 업체 파일 복원에는 읽기 권한과 KMS 검증 권한이 필요하다.
+임시 파일은 종료 시 정리한다. 판본을 예약하지 않으므로 발행 시 두 값을 다시 대조한다.
+
 ## 폴더 구성
 
 ```
