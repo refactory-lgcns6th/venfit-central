@@ -617,3 +617,53 @@ def test_log_has_no_key_signal_or_url(api, caplog):
         "X-Amz-Signature",
     ):
         assert secret not in text
+
+
+def test_asset_files_only_after_publication(api, tmp_path, monkeypatch):
+    from test_assets import BUCKET as asset_bucket
+    from test_assets import LocalKey, setup
+
+    client = boto3.client("s3", region_name="us-east-1")
+    dump = tmp_path / "sample.dump"
+    dump.write_bytes(b"synthetic")
+    run = setup(client, LocalKey(), dump)
+    monkeypatch.setattr(api, "BUCKET", asset_bucket)
+    files = ["schema/bolt.json", "graph/base-v1.dump", "term_embedding/full-v1.parquet"]
+    for key in files:
+        assert get_file(api, key)[0] == 403
+    assert run() == 3
+    assert call(api, "GET", "/manifest")[0] == 200
+    for key in files:
+        status, reply = get_file(api, key)
+        assert status == 200 and urlsplit(reply["file_url"]).path == "/" + key
+    assert get_file(api, "graph/delta-v2.cypher")[0] == 403
+
+
+def test_pending_vendor_and_assets_stay_hidden_until_same_put(api, tmp_path, monkeypatch):
+    from test_assets import BUCKET as asset_bucket
+    from test_assets import LocalKey, graph, read, setup, update
+
+    client = boto3.client("s3", region_name="us-east-1")
+    path = tmp_path / "graph"
+    path.write_bytes(b"base")
+    run = setup(client, LocalKey(), path)
+    monkeypatch.setattr(api, "BUCKET", asset_bucket)
+    assert run() == 3
+    previous = read(client)
+    path.write_bytes(b"MERGE (s:Spec);")
+    keys = ["vendor/delta-v3.tar", "term_embedding/full-v2.parquet", "graph/delta-v2.cypher"]
+    put = client.put_object
+
+    def observe(**kw):
+        if kw["Key"] == "manifest.json":
+            assert read(client) == previous
+            for k in keys:
+                assert read(client, k)
+                assert get_file(api, k)[0] == 403
+            assert get_file(api, "vendor/delta-v2.tar")[0] == 200
+        return put(**kw)
+
+    monkeypatch.setattr(client, "put_object", observe)
+    assert update(run)(graph=graph(path, 2), embedding_version=2) == 4
+    for k in keys:
+        assert get_file(api, k)[0] == 200

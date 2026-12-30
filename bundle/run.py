@@ -7,6 +7,7 @@ import hashlib
 import logging
 import tarfile
 import tempfile
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,6 +27,7 @@ MANIFEST_KEY = "manifest.json"
 # 배포용 뷰만 있는 스키마. venfit(원장)과 c02_stage(준비 표)는 읽지 않는다
 SCHEMA = "c02_wire"
 ROWS_PER_BATCH = 10_000
+PART_SIZE = 16 * 1024 * 1024
 
 
 class BundleError(Exception):
@@ -59,12 +61,55 @@ def write_table(conn: psycopg.Connection, table: Table, path: Path) -> int:
     return count
 
 
-def _current_payload(s3, bucket: str) -> dict:
+def _multipart(s3, bucket, key, path, size):
+    # 전체 파일이 한 번에 메모리에 오르지 않도록 최대 10,000개로 나눈다.
+    chunk = max(PART_SIZE, (size + 9999) // 10000)
+    upload = s3.create_multipart_upload(Bucket=bucket, Key=key)
+    args = dict(Bucket=bucket, Key=key, UploadId=upload["UploadId"])
+    parts = []
+    try:
+        with path.open("rb") as file:
+            while data := file.read(chunk):
+                number = len(parts) + 1
+                part = s3.upload_part(**args, PartNumber=number, Body=data)
+                parts.append({"PartNumber": number, "ETag": part["ETag"]})
+        s3.complete_multipart_upload(**args, MultipartUpload={"Parts": parts}, IfNoneMatch="*")
+    except Exception:
+        try:
+            s3.abort_multipart_upload(**args)
+        except Exception:
+            log.warning("분할 업로드 정리 결과 확인 필요")
+        raise
+
+
+def _store(s3, bucket, key, path, sha):
+    try:
+        with closing(s3.get_object(Bucket=bucket, Key=key)["Body"]) as body:
+            digest = hashlib.sha256()
+            while block := body.read(1024 * 1024):
+                digest.update(block)
+            if digest.hexdigest() != sha:
+                raise BundleError("같은 경로에 다른 변경분이 있다")
+    except s3.exceptions.NoSuchKey:
+        size = path.stat().st_size
+        if size > PART_SIZE:
+            return _multipart(s3, bucket, key, path, size)
+        with path.open("rb") as file:
+            s3.put_object(Bucket=bucket, Key=key, Body=file, IfNoneMatch="*")
+
+
+def require_vendor_only(payload):
+    if payload["schemas"] or {"graph", "term_embedding"} & payload["datasets"].keys():
+        raise BundleError("추천 자료가 있는 목록은 업체와 함께 발행해야 한다")
+
+
+def _current_payload(s3, bucket: str):
     try:
         answer = s3.get_object(Bucket=bucket, Key=MANIFEST_KEY)
     except s3.exceptions.NoSuchKey:
-        return {"bundle_version": 0, "schemas": [], "datasets": {}}
-    return read_payload(answer["Body"].read())
+        return {"bundle_version": 0, "schemas": [], "datasets": {}}, None
+    with closing(answer["Body"]) as body:
+        return read_payload(body.read()), answer["ETag"]
 
 
 def add_parquet(tar: tarfile.TarFile, parquet: Path) -> None:
@@ -100,10 +145,11 @@ def publish_vendor(
 ) -> int | None:
     """업체 정보 전체를 새 버전으로 올린다. 새 묶음 번호를, 바뀐 것이 없으면 None을 돌려준다.
 
-    conn은 autocommit이어야 한다. 그래프, 임베딩, 스키마는 지금 목록에 있는 것을 그대로 둔다.
+    conn은 autocommit이어야 한다. 추천 자료가 있는 목록에는 업체만 발행할 수 없다.
     """
     with advisory_lock(conn, "bundle"), tempfile.TemporaryDirectory() as directory:
-        current = _current_payload(s3, bucket)
+        current, etag = _current_payload(s3, bucket)
+        require_vendor_only(current)
         path, digest = write_vendor_tar(conn, tables, Path(directory))
         before = current["datasets"].get("vendor")
         if before and not before["deltas"] and before["full"]["sha256"] == digest:
@@ -119,9 +165,13 @@ def publish_vendor(
             datasets=current["datasets"] | {"vendor": {"full": full, "deltas": []}},
         )
         manifest = sign(kms, key_id, payload)
-        s3.upload_file(str(path), bucket, full["key"])
+        _store(s3, bucket, full["key"], path, digest)
         s3.put_object(
-            Bucket=bucket, Key=MANIFEST_KEY, Body=manifest, ContentType="application/json"
+            Bucket=bucket,
+            Key=MANIFEST_KEY,
+            Body=manifest,
+            ContentType="application/json",
+            **({"IfMatch": etag} if etag else {"IfNoneMatch": "*"}),
         )
         return bundle_version
 

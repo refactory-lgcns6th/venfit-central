@@ -20,17 +20,36 @@
 | 배포 API | 고객사 키를 확인하고 짧게 유효한 다운로드 주소(S3 서명 URL)를 준다. 고객사가 동의한 입고 신호와 동의·철회를 받는다 |
 | 중앙 DB | 중앙 DB v6.0 스키마(마이그레이션). 원장 `venfit`, 배포 준비 표 `c02_stage`, 배포용 뷰 `c02_wire` |
 
-## 업체 변경분 발행
+## 업체 단독 발행 (추천 자료 도입 전)
 
-최초 전체본은 `bundle`로 발행한다. 직전 배포 계약이 v6.0임을 확인한 뒤에만
+추천 자료와 함께 공급할 때는 아래 단독 명령을 먼저 실행하지 않는다. 추천 자료가 등재되면 단독 발행을 차단한다.
+
+업체 단독 최초 전체본은 `bundle`로 발행한다. 직전 배포 계약이 v6.0임을 확인한 뒤에만
 `python -m common.cli bundle-delta --previous-contract v6.0`을 실행한다.
 목록에는 계약 번호가 없어 실행자가 확인해야 한다. 기존 서명 키에 대한 `kms:Verify` 권한도 필요하다.
 전체본부터 변경분을 순서대로 복원하므로 이력이 길수록 읽기와 임시 저장 비용이 커진다.
-변경분은 단일 S3 PUT 범위에서 발행한다.
+큰 파일은 분할 업로드하고 완료 시 같은 경로에 파일이 있으면 덮어쓰지 않는다.
 
-통신 장애는 최대 세 번 더 시도한다. 실패하면 관리자가 로그와 직전 목록, 파일 해시를 확인하고
-원인을 해결한 뒤 같은 명령을 다시 실행한다. 경로가 같은 파일은 내용이 같을 때만 재사용한다.
-목록이 없거나 파일이 손상돼도 전체본을 자동 발행하지 않는다.
+통신 장애는 최대 세 번 더 시도한다. 목록이 없거나 파일이 손상돼도 전체본을 자동 발행하지 않는다.
+
+변경분 저장 후 목록 갱신에 실패하면 마지막 정상 목록과 파일을 그대로 보존한다.
+
+1. 다른 발행 작업을 멈추고 로그와 최신 `manifest.json`의 서명을 확인한다. 충돌 경로가 목록에 있거나 과거 발행 여부가 불명확하면 파일을 건드리지 않고 중단한다.
+2. 발행 기록과 대조해 미발행이 확인되면 원인을 해결하고 같은 입력으로 `bundle-delta`를 다시 실행한다. SHA-256이 같으면 기존 파일을 재사용한다.
+3. 입력이 바뀌어 같은 경로의 해시가 다르면 덮어쓰거나 반복 실행하지 않는다. 가능하면 원래 입력을 복구해 2번부터 다시 진행한다.
+4. 원래 입력을 복구할 수 없다면 수동 복구를 중단하고 확인 담당자와 보존 위치, 삭제 승인 절차를 먼저 정한다. 현재 인프라 설정은 `bundle` 버킷의 버전 관리를 켜지 않으므로 삭제하거나 덮어쓴 파일을 이전 버전으로 되돌릴 수 없다.
+5. 담당자가 미발행 여부를 다시 확인하고 지정한 위치에 파일을 복사한다. 원본과 복사본의 SHA-256이 일치하고 삭제 승인을 받은 경우에만 충돌 경로의 미발행 파일을 삭제한 뒤 `bundle-delta`를 다시 실행한다. 어느 조건이라도 확인할 수 없으면 원본을 그대로 두고 중단한다.
+
+## 발행 전 업체 판본 확인
+
+최초 공급은 `python -m common.cli bundle-preview --initial`로 확인한다.
+기존 목록이 있으면 직전 계약을 확인하고 `python -m common.cli bundle-preview --previous-contract v6.0`을 실행한다.
+최초 모드에서 목록이 있거나 갱신 모드에서 목록이 없으면 중단한다.
+
+성공 로그의 `vendor_version`과 `vendor_sha256`은 검수 대상 판본과 현재 전체본 TAR의 SHA-256이다.
+`status`는 최초(initial), 변경 없음(unchanged), 변경 있음(changed) 중 하나다.
+직전 목록 서명 검증과 업체 파일 복원에는 읽기 권한과 KMS 검증 권한이 필요하다.
+임시 파일은 종료 시 정리한다. 판본을 예약하지 않으므로 발행 시 두 값을 다시 대조한다.
 
 ## 폴더 구성
 
@@ -38,14 +57,48 @@
 common/        공통 부품: 설정, DB·Neo4j·AWS 연결, 마이그레이션 실행, LLM 호출 틀, 로그, 재시도, 명령(cli)
 ingest/        쇼핑몰 B 1구간 오프라인 인수와 L0 입력 생성 (로컬 전용, 실행 방법은 ingest/README.md)
 collector/     수집 공통 부품(가져오기, 원문 저장, 사업자번호 확인). (예정) 출처별 수집, 국세청 확인, 규칙 추출
-bundle/        업체 전체본·변경분 만들기 + 서명. 내보낼 표 19개는 tables.toml. (예정) 그래프, 임베딩
+bundle/        업체 전체본·변경분 만들기 + 서명. 내보낼 표 19개는 tables.toml. 검수한 그래프·규격 스키마·정의 임베딩 발행
 api/           배포 API (AWS Lambda). 명세는 contracts/distribution-api.md
 migrations/    중앙 DB 테이블 SQL (V1__..., V2__...). V1은 LLM 호출 기록, V2는 중앙 DB v5.6, V3는 인덱스, V4는 중앙 DB v6.0
 contracts/     고객사와 맞추는 약속: 미러 테이블 구조, 묶음 형식, 배포 API 명세 (버전 관리)
 scripts/       노트북 개발 환경 준비
-Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, bundle-delta, check)
+Dockerfile     수집 배치 이미지 (명령: daily, migrate, bundle, bundle-delta, bundle-preview, bundle-assets, check)
 compose.yaml   노트북 개발 환경
 ```
+
+### 업체와 추천 자료 함께 발행
+
+배치 진입점은 `bundle.assets.publish_assets`다. 자동 실행에는 연결하지 않았다.
+
+1. 배포용 업체 전체본의 해시(`vendor_sha256`)와 목표 업체 판본(`vendor_version`)에 맞춰 그래프·규격 스키마·정의 벡터를 검수한다. 최초 공급은 빈 목록에 한해 `initial=True`와 업체 1판을 명시한다. 갱신 시 직전 계약(`previous_contract`)은 v6.0이어야 한다.
+2. 발행기가 같은 잠금에서 업체 스냅샷을 다시 읽고 해시를 대조한다. 갱신은 직전 판본을 복원해 변경분만 만든다. `check_graph(파일, 그래프 목록, 업체 전체본 해시)`는 검수한 업체와 그래프의 일치 여부를 확인한다.
+3. 대상 업체의 공개 스키마 판본과 표현 UUID 오름차순의 (UUID, 정의, 벡터)를 대조한다. 정의가 바뀌면 벡터가 같아도 다음 임베딩 전체본을 요구한다. 기존 규격 파일 교체·삭제는 차단한다.
+4. 바뀐 파일만 조건부 저장하고 해시를 검증한 뒤 서명 목록을 한 번 교체한다. 실패 후 같은 입력으로 다시 실행하면 일치하는 파일을 재사용한다. 다른 내용이 같은 경로에 있으면 중단한다.
+
+업체 스냅샷 재생성과 비교에는 임시 공간이 필요하다. 고객사 내부의 적용 순서는 별도다.
+
+#### 검수 폴더로 실행하기
+
+`bundle-assets`는 설정한 버킷에 파일과 서명 목록을 **실제로 발행**한다. 판본 확인만 필요하면 `bundle-preview`를 사용한다. 검수 자료는 저장소·이미지 밖의 읽기 전용 폴더에 둔다.
+
+```bash
+# 최초 공급
+python -m common.cli bundle-assets --review-dir "$REVIEW_DIR" --review-sha256 "$REVIEW_SHA256" --initial
+# 기존 목록 갱신
+python -m common.cli bundle-assets --review-dir "$REVIEW_DIR" --review-sha256 "$REVIEW_SHA256" --previous-contract v6.0
+```
+
+두 명령 중 해당하는 하나만 실행한다. `REVIEW_SHA256`에는 검수자가 별도로 전달한 `review.json` 원본 바이트의 SHA-256(소문자 64자리)을 넣는다. 실행할 폴더에서 직접 계산한 값으로 검수 확인을 대신하지 않는다.
+
+| 폴더 안 파일 | 입력 |
+|---|---|
+| `review.json` | UTF-8 객체. `bundle-preview`의 `vendor_version`·`vendor_sha256`, `graph`, 규격 문서 배열 `schemas`, `model_id`, `dimension`, `embedding_version`, `vectors_sha256` |
+| `graph.dump` 또는 `graph.cypher` | `graph.delta`가 false이면 복원 검수한 덤프, true이면 적용 검수한 변경문 |
+| `vectors.jsonl` | UTF-8 한 줄에 `term_id`, `definition`, `vector`를 가진 객체 하나. UUID 오름차순. 줄바꿈까지 포함한 파일 해시를 `vectors_sha256`에 기록 |
+
+`graph`에는 파일의 `sha256`, `version`, `delta`, 이름 배열 `labels`·`relationships`, 적용 후 건수 `nodes`·`edges`를 넣는다. `schemas`에는 각 규격의 `specType`, `graphSchemaVersionId`, `nodes`, `relations`, `properties`, `units`를 넣는다. 모델과 차원은 실행 환경과 일치해야 한다.
+
+명령은 검수 목록과 파일의 일치 여부를 확인한다. 그래프 복원과 변경문 안전성 검수는 목록 승인 전에 수행한다. 실행 중 미리보기와 발행은 같은 잠금을 쓴다. 실패하면 마지막 정상 목록을 확인하고 원인 해소 후 같은 입력으로 재시도한다. 충돌한 파일은 덮어쓰지 않는다.
 
 ## 노트북에서 돌리기
 
