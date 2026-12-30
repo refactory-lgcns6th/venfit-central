@@ -1,4 +1,4 @@
-"""검수 후보를 로컬에 생성한다. 승인·서명·발행은 하지 않는다."""
+"""검수 후보를 생성한다. 승인·서명·발행은 하지 않는다."""
 
 import hashlib
 import json
@@ -16,9 +16,10 @@ from bundle.assets import (
     _validated_vectors,
     _vendor_refs,
 )
-from bundle.run import BundleError, write_vendor_tar
+from bundle.publish import _download
+from bundle.run import BundleError, _store, write_vendor_tar
 from bundle.tables import load_tables
-from common.clients import connect_db
+from common.clients import aws_client, connect_db
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +49,10 @@ def _preview(path):
         and sum(e.get("command") == "bundle-preview" for e in events) == 2,
         "미리보기 성공 결과 한 건 필요",
     )
-    plan = results[0]
+    return results[0]
+
+
+def _validate_plan(plan):
     status = plan["status"]
     version = plan["vendor_version"]
     _require(
@@ -59,12 +63,11 @@ def _preview(path):
         and (status != "changed" or version > 1),
         "미리보기 판본 오류",
     )
-    return plan
 
 
 def _copy_vectors(source, target, terms, dimension):
     digest = hashlib.sha256()
-    with _input(source).open("rb") as stream, target.open("xb") as out:
+    with source.open("rb") as stream, target.open("xb") as out:
 
         def rows():
             for line in stream:
@@ -85,10 +88,14 @@ def _copy_vectors(source, target, terms, dimension):
 
 
 def prepare(settings, preview, source, output):
+    return _prepare(settings, _preview(preview), lambda name: _input(source / name), output)
+
+
+def _prepare(settings, plan, get_file, output):
     _require(not output.exists() and not output.is_symlink(), "이미 존재하는 출력 경로")
-    plan = _preview(preview)
+    _validate_plan(plan)
     meta = json.loads(
-        _input(source / "metadata.json").read_text(encoding="utf-8"), object_pairs_hook=_unique
+        get_file("metadata.json").read_text(encoding="utf-8"), object_pairs_hook=_unique
     )
     _require(
         meta.keys() == {"graph", "schemas", "model_id", "dimension", "embedding_version"},
@@ -108,8 +115,9 @@ def prepare(settings, preview, source, output):
         names = info[key]
         _require(isinstance(names, list) and len(set(names)) == len(names), "그래프 이름 목록 오류")
         info[key] = tuple(names)
+    _require(type(info["delta"]) is bool, "그래프 종류 오류")
     name = "graph.cypher" if info["delta"] else "graph.dump"
-    graph = GraphFile(path=_input(source / name), sha256="", **info)
+    graph = GraphFile(path=get_file(name), sha256="", **info)
     _validate_graph_metadata(graph)
     _require(not graph.delta or graph.version > 1, "변경문 기준 판본 누락")
     if plan["status"] == "initial":
@@ -132,7 +140,7 @@ def prepare(settings, preview, source, output):
         _require((package / name).stat().st_size > 0, "빈 그래프 파일")
         info["sha256"] = _digest(package / name)
         vectors = _copy_vectors(
-            source / "vectors.jsonl", package / "vectors.jsonl", terms, meta["dimension"]
+            get_file("vectors.jsonl"), package / "vectors.jsonl", terms, meta["dimension"]
         )
         meta.update(
             vendor_version=plan["vendor_version"], vendor_sha256=digest, vectors_sha256=vectors
@@ -152,12 +160,45 @@ def prepare(settings, preview, source, output):
     )
 
 
+def _prepare_s3(settings, prefix):
+    bucket = settings.raw_bucket
+    s3 = aws_client(settings, "s3")
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        output = root / "review"
+        _download(s3, bucket, f"{prefix}/preview.json", root / "preview.json")
+        plan = json.loads((root / "preview.json").read_bytes(), object_pairs_hook=_unique)
+        _require(set(plan) == {"status", "vendor_version", "vendor_sha256"}, "미리보기 형식 오류")
+
+        def get_file(name):
+            path = root / name
+            _download(s3, bucket, f"{prefix}/input/{name}", path)
+            return path
+
+        result = _prepare(settings, plan, get_file, output)
+        doc = json.loads((output / "review.json").read_bytes())
+        graph = "graph.cypher" if doc["graph"]["delta"] else "graph.dump"
+        # 검수 목록을 마지막에 저장해야 중단된 작업이 검수 대상으로 보이지 않는다.
+        for name, sha in (
+            (graph, doc["graph"]["sha256"]),
+            ("vectors.jsonl", doc["vectors_sha256"]),
+            ("review.json", result["review_sha256"]),
+        ):
+            _store(s3, bucket, f"{prefix}/review/{name}", output / name, sha)
+        return result
+
+
 def run(settings, args):
     if settings.db is None:
         log.error("DB 주소가 없다")
         return False
     try:
-        result = prepare(settings, Path(args.preview), Path(args.input_dir), Path(args.output_dir))
+        if args.s3_prefix is not None:
+            result = _prepare_s3(settings, args.s3_prefix)
+        else:
+            result = prepare(
+                settings, Path(args.preview), Path(args.input_dir), Path(args.output_dir)
+            )
     except BundleError as error:
         log.error(str(error))
         return False

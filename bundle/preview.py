@@ -1,5 +1,7 @@
 """발행 전에 검수할 업체 전체본의 판본과 SHA-256을 계산한다."""
 
+import hashlib
+import json
 import logging
 from contextlib import closing
 from pathlib import Path
@@ -7,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from bundle.delta import write_vendor_delta
 from bundle.publish import CONTRACT, _baseline, _verified
-from bundle.run import MANIFEST_KEY, BundleError, write_vendor_tar
+from bundle.run import MANIFEST_KEY, BundleError, _store, write_vendor_tar
 from bundle.tables import load_tables
 from common.clients import advisory_lock, aws_client, connect_db
 
@@ -52,16 +54,17 @@ def preview_vendor(conn, s3, kms, *, bucket, key_id, tables, initial=False, prev
         return version, digest, "changed"
 
 
-def run(settings, initial, previous_contract):
+def run(settings, initial, previous_contract, s3_prefix=None):
     if settings.db is None:
         log.error("DB 주소가 없다")
         return False
     try:
+        s3 = aws_client(settings, "s3")
         with connect_db(settings.db, autocommit=True) as conn:
             conn.read_only = True
             version, digest, status = preview_vendor(
                 conn,
-                aws_client(settings, "s3"),
+                s3,
                 aws_client(settings, "kms"),
                 bucket=settings.bundle_bucket,
                 key_id=settings.signing_key_id,
@@ -69,14 +72,24 @@ def run(settings, initial, previous_contract):
                 initial=initial,
                 previous_contract=previous_contract,
             )
+        result = dict(vendor_version=version, vendor_sha256=digest, status=status)
+        if s3_prefix is not None:
+            with TemporaryDirectory() as directory:
+                path = Path(directory) / "preview.json"
+                raw = json.dumps(result, sort_keys=True).encode()
+                path.write_bytes(raw)
+                _store(
+                    s3,
+                    settings.raw_bucket,
+                    f"{s3_prefix}/preview.json",
+                    path,
+                    hashlib.sha256(raw).hexdigest(),
+                )
     except BundleError as error:
         log.error(str(error))
         return False
     except Exception as error:
         log.error("업체 판본 확인 중단", extra={"error": type(error).__name__})
         return False
-    log.info(
-        "발행 전 업체 판본 확인",
-        extra={"vendor_version": version, "vendor_sha256": digest, "status": status},
-    )
+    log.info("발행 전 업체 판본 확인", extra=result)
     return True
