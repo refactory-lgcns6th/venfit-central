@@ -1,0 +1,7 @@
+lxml==6.1.1
+Pillow==13.0.0
+pypdfium2==5.13.0
+pdfplumber==0.11.9
+ruamel.yaml==0.18.16
+jsonschema==4.25.1
+-r collectors/A/requirements.txt

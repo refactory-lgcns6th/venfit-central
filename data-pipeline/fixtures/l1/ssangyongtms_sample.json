@@ -1,0 +1,75 @@
+{
+  "listing_id": "ssangyongtms:501",
+  "documents": [
+    {
+      "document_id": "ssangyongtms-0",
+      "document_type": "dom",
+      "l0_ref": "fixtures/l1/ssangyongtms_sample.json#/documents/0/data",
+      "data": "<html><head><meta property=\"product:productId\" content=\"501\"><meta property=\"product:retailer_item_id\" content=\"501\"></head></html>"
+    },
+    {
+      "document_id": "application/ld+json",
+      "document_type": "json",
+      "l0_ref": "fixtures/l1/ssangyongtms_sample.json#/documents/1/data",
+      "data": {
+        "@type": "ProductGroup",
+        "hasVariant": [
+          {
+            "sku": "V-01",
+            "color": "red",
+            "name": "AX",
+            "additionalProperty": [
+              {
+                "name": "size",
+                "value": "0"
+              }
+            ],
+            "offers": {
+              "availability": "InStock",
+              "seller": {
+                "@id": "#seller"
+              }
+            }
+          },
+          {
+            "sku": "V-02",
+            "color": null,
+            "name": "BX",
+            "additionalProperty": [
+              {
+                "name": "size",
+                "value": "0"
+              }
+            ],
+            "offers": {
+              "availability": "OutOfStock",
+              "seller": {
+                "@id": "#seller"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "document_id": "option_variables",
+      "document_type": "json",
+      "l0_ref": "fixtures/l1/ssangyongtms_sample.json#/documents/2/data",
+      "data": {
+        "option_value_mapper": {
+          "적색": "P0000ABC000A",
+          "녹색": "P0000ABC000B",
+          "황색": "P0000ABC000C"
+        },
+        "option_stock_data": {
+          "P0000ABC000A": {
+            "is_selling": "T"
+          },
+          "P0000ABC000Z": {
+            "is_selling": "T"
+          }
+        }
+      }
+    }
+  ]
+}

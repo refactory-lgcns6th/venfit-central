@@ -1,0 +1,75 @@
+source_id: komachine
+version: "1.1"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: product_id
+    source_field_ids: ["F01727"]
+    match: {kind: "json",path: "/props/pageProps/product/id"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+    constraints: {raw_type: "number"}
+  - id: query_id
+    source_field_ids: ["F03905"]
+    match: {kind: "json",path: "/query/id"}
+    scope: {within: "document",value: "self"}
+    operation: preserve_only
+    target: {context: "evidence",kind: "query_id"}
+    on_ambiguous: held
+  - id: stock_array
+    source_field_ids: ["F01734"]
+    match: {kind: "json",path: "/props/pageProps/product/stockNo"}
+    scope: {within: "document",value: "self"}
+    operation: preserve_only
+    target: {context: "evidence",kind: "stock_array"}
+    on_ambiguous: held
+  - id: stock_entry
+    source_field_ids: ["F03941"]
+    match: {kind: "json",path: "/props/pageProps/product/stockNo/*"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "stock_entry"}
+    on_ambiguous: held
+  - id: localized_name
+    source_field_ids: ["F01725"]
+    match: {kind: "json",path: "/props/pageProps/product/i18n/*/name"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "localized_name"}
+    on_ambiguous: held
+  - id: description_html
+    source_field_ids: ["F01722"]
+    match: {kind: "json",path: "/props/pageProps/product/i18n/*/description"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "description_html"}
+    on_ambiguous: held
+  - id: company_key
+    source_field_ids: ["F01702"]
+    match: {kind: "json",path: "/props/pageProps/product/company/id"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "party_context",kind: "company_key"}
+    on_ambiguous: held
+  - id: company_name
+    source_field_ids: ["product.company.i18n[].name"]
+    match: {kind: "json",path: "/props/pageProps/product/company/i18n/*/name"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "party_context",kind: "company_name"}
+    on_ambiguous: held
+  - id: company_locale
+    source_field_ids: ["product.company.i18n[].locale"]
+    match: {kind: "json",path: "/props/pageProps/product/company/i18n/*/locale"}
+    scope: {within: "document", value: "self"}
+    operation: preserve_only
+    target: {context: "evidence",kind: "company_locale"}
+    on_ambiguous: held

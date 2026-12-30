@@ -1,0 +1,20 @@
+{
+  "listing_id": "gobizkorea:GS001",
+  "documents": [
+    {
+      "document_id": "gobizkorea-0",
+      "document_type": "json",
+      "l0_ref": "fixtures/l1/gobizkorea_sample.json#/documents/0/data",
+      "data": {
+        "data": {
+          "gdsCd": "GS001",
+          "gdsId": "GDS_GS001",
+          "mdlNm": "KAMZ / KAMQ",
+          "gdsNm": "AX",
+          "engGdsNm": "AX",
+          "dtlExpln": "<table><tr><td>KAMZ</td><td>3000rpm</td></tr><tr><td>KAMQ</td><td>3000rpm</td></tr></table>"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "listing_id": "devicemart:DM001",
+  "documents": [
+    {
+      "document_id": "devicemart-0",
+      "document_type": "dom",
+      "l0_ref": "fixtures/l1/devicemart_sample.json#/documents/0/data",
+      "data": "<form><input name=\"goodsSeq\" class=\"goodsSeq\" value=\"DM001\"><input name=\"goodsSeq\" id=\"goodsSeq\"><dl><dt>상품번호</dt><dd>DM001</dd></dl></form>"
+    },
+    {
+      "document_id": "gl_option_n0",
+      "document_type": "json",
+      "l0_ref": "fixtures/l1/devicemart_sample.json#/documents/1/data",
+      "data": [
+        {
+          "goods_seq": "DM001",
+          "option_seq": 1,
+          "opt": "",
+          "package_option1": "A",
+          "package_option_seq1": "0"
+        },
+        {
+          "goods_seq": "DM001",
+          "option_seq": 2,
+          "opt": "0",
+          "package_option1": "A",
+          "package_option_seq1": "0"
+        },
+        {
+          "goods_seq": "DM001",
+          "option_seq": 3,
+          "opt": 0,
+          "package_option1": null,
+          "package_option_seq1": 0
+        },
+        {
+          "goods_seq": "DM001",
+          "option_seq": 4,
+          "package_option1": ""
+        }
+      ]
+    }
+  ]
+}

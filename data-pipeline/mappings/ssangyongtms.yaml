@@ -1,0 +1,105 @@
+source_id: ssangyongtms
+version: "1.0"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: page_id
+    source_field_ids: ["F03657"]
+    match: {kind: "dom",tag: "meta",attributes: {property: "product:productId"},attribute: "content"}
+    scope: {within: "document",value: "attribute"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: retailer_id
+    source_field_ids: ["F03658"]
+    match: {kind: "dom",tag: "meta",attributes: {property: "product:retailer_item_id"},attribute: "content"}
+    scope: {within: "document",value: "attribute"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: variant_sku
+    source_field_ids: ["F03582"]
+    match: {kind: "json",path: "/hasVariant/*/sku"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "variant_sku"}
+    on_ambiguous: held
+  - id: variant_color
+    source_field_ids: ["F03587"]
+    match: {kind: "json",path: "/hasVariant/*/color"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "variant_color"}
+    on_ambiguous: held
+  - id: variant_name
+    source_field_ids: ["F03573"]
+    match: {kind: "json",path: "/hasVariant/*/name"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "variant_name"}
+    on_ambiguous: held
+  - id: variant_properties
+    source_field_ids: ["F03591"]
+    match: {kind: "json",path: "/hasVariant/*/additionalProperty"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "variant_properties"}
+    on_ambiguous: held
+  - id: offer_state_raw
+    source_field_ids: ["F03575"]
+    match: {kind: "json",path: "/hasVariant/*/offers/availability"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "commercial_context",kind: "offer_state_raw"}
+    on_ambiguous: held
+  - id: offer_seller_ref
+    source_field_ids: ["F03579"]
+    match: {kind: "json",path: "/hasVariant/*/offers/seller/@id"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "party_context",kind: "offer_seller_ref"}
+    on_ambiguous: held
+  - id: registered_combinations
+    source_field_ids: [option_value_mapper]
+    match: {kind: json, path: /option_value_mapper}
+    scope: {within: document, value: self}
+    operation: preserve_only
+    target: {context: evidence, kind: combination_map}
+    on_ambiguous: held
+  - id: stock_by_code
+    source_field_ids: [option_stock_data]
+    match: {kind: json, path: /option_stock_data}
+    scope: {within: document, value: self}
+    operation: preserve_only
+    target: {context: evidence, kind: stock_map}
+    on_ambiguous: held
+  - id: registered_code_1
+    source_field_ids: [option_value_mapper]
+    match: {kind: json, path: /option_value_mapper/적색}
+    scope: {within: same_object, value: self}
+    operation: copy_raw
+    constraints: {raw_type: string, registered_only: true}
+    target: {context: listing_items, kind: registered_order_code}
+    on_ambiguous: held
+  - id: registered_code_2
+    source_field_ids: [option_value_mapper]
+    match: {kind: json, path: /option_value_mapper/녹색}
+    scope: {within: same_object, value: self}
+    operation: copy_raw
+    constraints: {raw_type: string, registered_only: true}
+    target: {context: listing_items, kind: registered_order_code}
+    on_ambiguous: held
+  - id: registered_code_3
+    source_field_ids: [option_value_mapper]
+    match: {kind: json, path: /option_value_mapper/황색}
+    scope: {within: same_object, value: self}
+    operation: copy_raw
+    constraints: {raw_type: string, registered_only: true}
+    target: {context: listing_items, kind: registered_order_code}
+    on_ambiguous: held

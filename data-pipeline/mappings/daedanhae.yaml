@@ -1,0 +1,67 @@
+source_id: daedanhae
+version: "1.0"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: listing_code
+    source_field_ids: ["F00004"]
+    match: {kind: "dom",tag: "dt",text_exact: "상품코드"}
+    scope: {within: "same_dl",value: "corresponding_dd"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: processing_fee
+    source_field_ids: ["F00109"]
+    match: {kind: "dom",tag: "dt",text_exact: "가공비"}
+    scope: {within: "same_dl",value: "corresponding_dd"}
+    operation: map_exact
+    target: {context: "commercial_context",kind: "processing_fee_raw"}
+    on_ambiguous: held
+  - id: list_price
+    source_field_ids: ["F00117"]
+    match: {kind: "dom",tag: "dt",text_exact: "정가"}
+    scope: {within: "same_dl",value: "corresponding_dd"}
+    operation: map_exact
+    target: {context: "commercial_context",kind: "list_price_raw"}
+    on_ambiguous: held
+  - id: url_goods_no
+    source_field_ids: ["A003"]
+    match: {kind: "url",parameter: "goodsNo"}
+    scope: {within: "document",value: "self"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: model_label
+    source_field_ids: ["F00081"]
+    match: {kind: "dom", tag: "dt",text_exact: "모델명"}
+    scope: {within: "same_dl", value: "corresponding_dd"}
+    operation: map_exact
+    target: {context: "product_context",kind: "model_raw"}
+    on_ambiguous: held
+  - id: spec_label
+    source_field_ids: ["F00026"]
+    match: {kind: "dom", tag: "dt",text_exact: "규격"}
+    scope: {within: "same_dl", value: "corresponding_dd"}
+    operation: map_exact
+    target: {context: "spec_context",kind: "spec_raw"}
+    on_ambiguous: held
+  - id: form_goods
+    source_field_ids: ["F00232"]
+    match: {kind: "dom", tag: "input",attributes: {name: "goodsNo[]"},attribute: "value"}
+    scope: {within: "form", value: "attribute"}
+    operation: map_exact
+    target: {context: "option_context",kind: "form_goods_raw"}
+    on_ambiguous: held
+  - id: form_option
+    source_field_ids: ["F00235"]
+    match: {kind: "dom", tag: "input",attributes: {name: "optionSno[]"},attribute: "value"}
+    scope: {within: "form", value: "attribute"}
+    operation: map_exact
+    target: {context: "option_context",kind: "form_option_raw"}
+    on_ambiguous: held

@@ -1,0 +1,53 @@
+source_id: gobizkorea
+version: "1.0"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: goods_code
+    source_field_ids: ["F00175"]
+    match: {kind: "json",path: "/data/gdsCd"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: goods_id
+    source_field_ids: ["F00178"]
+    match: {kind: "json",path: "/data/gdsId"}
+    scope: {within: "document",value: "self"}
+    operation: preserve_only
+    target: {context: "evidence",kind: "goods_id"}
+    on_ambiguous: held
+  - id: model_name
+    source_field_ids: ["F00216"]
+    match: {kind: "json",path: "/data/mdlNm"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "model_name"}
+    on_ambiguous: held
+  - id: goods_name
+    source_field_ids: ["F00179"]
+    match: {kind: "json",path: "/data/gdsNm"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "goods_name"}
+    on_ambiguous: held
+  - id: english_name
+    source_field_ids: ["F00172"]
+    match: {kind: "json",path: "/data/engGdsNm"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "english_name"}
+    on_ambiguous: held
+  - id: description_html
+    source_field_ids: ["F00169"]
+    match: {kind: "json",path: "/data/dtlExpln"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "description_html"}
+    on_ambiguous: held

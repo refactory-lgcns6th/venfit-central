@@ -1,0 +1,67 @@
+source_id: tradekorea
+version: "1.0"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: product_anchor
+    source_field_ids: ["F01655"]
+    match: {kind: "dom",tag: "a",attributes: {data-type: "productno"},attribute: "data-value"}
+    scope: {within: "button",value: "attribute"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: product_inputs
+    source_field_ids: ["F01306"]
+    match: {kind: "dom",tag: "input",attributes: {name: "productno"},attribute: "value"}
+    scope: {within: "document",value: "attribute"}
+    operation: map_exact
+    target: {context: "evidence",kind: "input_raw"}
+    on_ambiguous: held
+  - id: part_label
+    source_field_ids: ["F00413"]
+    match: {kind: "dom",tag: "dt",text_exact: "Part #"}
+    scope: {within: "dl",value: "self"}
+    operation: map_exact
+    target: {context: "evidence",kind: "part_label"}
+    on_ambiguous: held
+  - id: part_display
+    source_field_ids: ["F00413"]
+    match: {kind: "dom",tag: "dd",attributes: {data-of-spec-sku: ""}}
+    scope: {within: "dl",value: "self"}
+    operation: map_exact
+    target: {context: "evidence",kind: "part_display"}
+    on_ambiguous: held
+  - id: empty_sku
+    source_field_ids: ["F05207"]
+    match: {kind: "dom",tag: "dd",attributes: {data-of-spec-sku: ""},attribute: "data-of-spec-sku"}
+    scope: {within: "dl",value: "attribute"}
+    operation: map_exact
+    target: {context: "evidence",kind: "sku_attribute"}
+    on_ambiguous: held
+  - id: title_raw
+    source_field_ids: ["F01224"]
+    match: {kind: "dom", tag: "meta",attributes: {property: "og:title"},attribute: "content"}
+    scope: {within: "document", value: "attribute"}
+    operation: map_exact
+    target: {context: "product_context",kind: "title_raw"}
+    on_ambiguous: held
+  - id: input_name
+    source_field_ids: ["F01305"]
+    match: {kind: "dom", tag: "input",attributes: {name: "productName"},attribute: "value"}
+    scope: {within: "document", value: "attribute"}
+    operation: map_exact
+    target: {context: "product_context",kind: "input_name_raw"}
+    on_ambiguous: held
+  - id: document_title
+    source_field_ids: ["F01237"]
+    match: {kind: "dom", tag: "title"}
+    scope: {within: "document", value: "self"}
+    operation: map_exact
+    target: {context: "product_context",kind: "title_raw"}
+    on_ambiguous: held

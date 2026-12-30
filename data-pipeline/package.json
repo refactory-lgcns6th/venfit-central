@@ -1,0 +1,11 @@
+{
+  "name": "venfit-phase6",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/offline_loader.mjs",
+    "test:legacy": "node --test tests/test_phase6_loader.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

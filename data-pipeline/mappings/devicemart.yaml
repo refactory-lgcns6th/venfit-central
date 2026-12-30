@@ -1,0 +1,60 @@
+source_id: devicemart
+version: "1.0"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: goods_seq
+    source_field_ids: ["F00630"]
+    match: {kind: "dom",tag: "input",attributes: {name: "goodsSeq",class: "goodsSeq"},attribute: "value"}
+    scope: {within: "form",value: "attribute"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: display_number
+    source_field_ids: ["F00462"]
+    match: {kind: "dom",tag: "dt",text_exact: "상품번호"}
+    scope: {within: "same_dl",value: "corresponding_dd"}
+    operation: map_exact
+    target: {context: "evidence",kind: "display_number"}
+    on_ambiguous: held
+  - id: option_goods_ref
+    source_field_ids: ["F00545"]
+    match: {kind: "json",path: "/*/goods_seq"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "option_goods_ref"}
+    on_ambiguous: held
+  - id: option_row
+    source_field_ids: ["F00550"]
+    match: {kind: "json",path: "/*/option_seq"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "option_row"}
+    on_ambiguous: held
+  - id: option_label
+    source_field_ids: ["F00549"]
+    match: {kind: "json",path: "/*/opt"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "option_label"}
+    on_ambiguous: held
+  - id: package_value
+    source_field_ids: ["F00553"]
+    match: {kind: "json",path: "/*/package_option1"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "package_value"}
+    on_ambiguous: held
+  - id: package_number
+    source_field_ids: ["F00558"]
+    match: {kind: "json",path: "/*/package_option_seq1"}
+    scope: {within: "document", value: "self"}
+    operation: copy_raw
+    target: {context: "option_context",kind: "package_number"}
+    on_ambiguous: held

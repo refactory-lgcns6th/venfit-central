@@ -1,0 +1,39 @@
+{
+  "listing_id": "komachine:12001",
+  "documents": [
+    {
+      "document_id": "__NEXT_DATA__",
+      "document_type": "json",
+      "l0_ref": "fixtures/l1/komachine_sample.json#/documents/0/data",
+      "data": {
+        "props": {
+          "pageProps": {
+            "product": {
+              "id": 12001,
+              "stockNo": [
+                "AX / BX",
+                "AX / BX"
+              ],
+              "i18n": [
+                {
+                  "name": "AX",
+                  "description": "<table><tr><td>AX / BX</td></tr></table>"
+                },
+                {
+                  "name": "AX",
+                  "description": null
+                }
+              ],
+              "company": {
+                "id": 71
+              }
+            }
+          }
+        },
+        "query": {
+          "id": "12001 synthetic"
+        }
+      }
+    }
+  ]
+}

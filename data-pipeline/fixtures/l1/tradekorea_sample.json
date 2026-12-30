@@ -1,0 +1,11 @@
+{
+  "listing_id": "tradekorea:801",
+  "documents": [
+    {
+      "document_id": "tradekorea-0",
+      "document_type": "dom",
+      "l0_ref": "fixtures/l1/tradekorea_sample.json#/documents/0/data",
+      "data": "<html><head><meta property=\"og:title\" content=\"AX\"><title>AX | tradeKorea</title></head><body><section><button><a data-type=\"productno\" data-value=\"801\"></a></button><form><input name=\"productName\" value=\"AX\"><input name=\"productno\" value=\"801\"></form><input id=\"productno\" name=\"productno\" value=\"801\"><input id=\"productno\" name=\"productno\" value=\"KR\"><dl><div><dt>Part #</dt><dd data-of-spec-sku=\"\">156.567</dd></div></dl></section></body></html>"
+    }
+  ]
+}

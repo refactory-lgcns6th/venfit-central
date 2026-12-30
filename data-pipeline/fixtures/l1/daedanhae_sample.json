@@ -1,0 +1,17 @@
+{
+  "listing_id": "daedanhae:001",
+  "documents": [
+    {
+      "document_id": "daedanhae-0",
+      "document_type": "dom",
+      "l0_ref": "fixtures/l1/daedanhae_sample.json#/documents/0/data",
+      "data": "<form><dl><dt>상품코드</dt><dd>001</dd></dl><dl><dt>가공비</dt><dd> 1BOX 10FEET 3.3M </dd></dl><dl><dt>정가</dt><dd>1,000원</dd></dl><dl><dt>모델명</dt><dd>AX / BX</dd></dl><dl><dt>규격</dt><dd>1BOX 10FEET 3.3M</dd></dl><input name=\"goodsNo[]\" value=\"001\"><input name=\"optionSno[]\" value=\"11\"><input name=\"goodsNo[]\" value=\"001\"><input name=\"optionSno[]\" value=\"12\"></form>"
+    },
+    {
+      "document_id": "daedanhae-1",
+      "document_type": "url",
+      "l0_ref": "fixtures/l1/daedanhae_sample.json#/documents/1/data",
+      "data": "https://example.invalid/?goodsNo=001"
+    }
+  ]
+}

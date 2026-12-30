@@ -1,0 +1,377 @@
+{
+  "hiflux.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 buyKOREA 3048437 본문, robots 허용 및 3개 이미지 디코딩 확인",
+    "sha256": "0a2483a2ca089e6050cf367285ccd595968bc2187940045662b8deff7b470c39",
+    "paths": [
+      "/product-ko/images/bv/"
+    ],
+    "supplement": "hiflux",
+    "auto_check": true
+  },
+  "hiflux.net": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "tradeKorea·buyKOREA 본문 직접 연결 이미지 · bv는 종전 표본 한정, cv·conv·rv 추가 실측",
+    "sha256": "5640848a7ebc14c3c115f1cb00cefef5b96ddc4047a2a9b7ad809849d9ccc251",
+    "paths": [
+      "/product-ko/images/bv/",
+      "/product-ko/images/cv/",
+      "/product-ko/images/conv/",
+      "/product-ko/images/rv/"
+    ],
+    "supplement": "hiflux",
+    "auto_check": true
+  },
+  "buykorea.org": {
+    "owner": "A",
+    "delay": 10,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "1f587a2ce32e5ef1492888d083dd932004876a1a61eed8c3ecd89062c61f4120",
+    "paths": [
+      "/ec/prd/selectGoodsDetail.do",
+      "/ec/prd/certiPopup.do",
+      "/ec/prd/imgZoomPopup.do",
+      "/ec/prd/goodsFileDownload.do",
+      "/ec/prd/companyInformation/html.do",
+      "/ec/prd/company/info/data.do",
+      "/ec/prd/company/phototwo/data.do",
+      "/ec/prd/company/infotwo/data.do"
+    ],
+    "auto_check": true
+  },
+  "www.tradekorea.com": {
+    "owner": "A",
+    "delay": 10,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "3216843e6a8f4c749e7da7079aa935daf57b31b456163d51c8bb60501dc4ba4a",
+    "paths": [
+      "/product/detail/"
+    ],
+    "auto_check": true,
+    "public11": true
+  },
+  "www.komachine.com": {
+    "owner": "B",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "52f2dd532080b8f4093c3e5cb61186ee392e7af7eb7f2142670d6855dd57a36c",
+    "paths": [
+      "/ko/companies/"
+    ],
+    "auto_check": true
+  },
+  "www.bearingt.com": {
+    "owner": "C",
+    "delay": 15,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "5e9d84c4be668baf506185273a2fe998c7676621cfd13de7a561eddd820e4417",
+    "paths": [
+      "/goods/goods_view.php"
+    ],
+    "auto_check": true
+  },
+  "ssytms.com": {
+    "owner": "C",
+    "delay": 10,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "abac5dba59f670acc954ab809110d6d5f47b53ced9c2b7b91f6bad5df9b712d5",
+    "paths": [
+      "/product/"
+    ],
+    "auto_check": true
+  },
+  "www.daara.co.kr": {
+    "owner": "D",
+    "delay": 15,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "9b9968f671353aa9e2b1b763bfc5b87f35a11c2696ff31a69a7552197ac0ee65",
+    "paths": [
+      "/sell/s_view.php",
+      "/sell/prod_view.php"
+    ],
+    "auto_check": true
+  },
+  "www.devicemart.co.kr": {
+    "owner": "D",
+    "delay": 15,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측 · 서면 승인 확인",
+    "sha256": "e37f1c4a88302e62b3dfaa1a6fdbedf038a1c74dc5c176526cefdfc63f7843b9",
+    "paths": [
+      "/goods/view",
+      "/goods/view_contents",
+      "/goods_process/get_html_to_string",
+      "/data/collect_img/",
+      "/data/skin/fruit_puro_gls/img/"
+    ],
+    "auto_check": true
+  },
+  "www.gobizkorea.com": {
+    "owner": "A",
+    "delay": 15,
+    "enabled": true,
+    "review": "2026-12-19 두 상품의 HTML 및 화면에서 확인한 상품 응답·사진만 예외",
+    "sha256": "7c156c2003d2793610668d87aed7f3293bafc7fbf29d7187b596054cdc205344",
+    "auto_check": true,
+    "paths": [
+      "/products/GDS_GS2025010245548",
+      "/products/GDS_GS2025050746525"
+    ],
+    "public11": true
+  },
+  "bearingt.com": {
+    "owner": "C",
+    "delay": 15,
+    "enabled": false,
+    "review": "",
+    "sha256": "",
+    "paths": [
+      "/goods/goods_view.php"
+    ],
+    "hold": "www 없는 출처 미검토"
+  },
+  "shop-phinf.pstatic.net": {
+    "owner": "C",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [],
+    "auto_check": true
+  },
+  "ecimg.cafe24img.com": {
+    "owner": "C",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [
+      "/pg553b31025427008/ssangyongtms/web/product/",
+      "/pg553b31025427008/ssangyongtms/web/upload/NNEditor/"
+    ],
+    "auto_check": true
+  },
+  "focdn.gcdn.samsungsdscloud.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "1f587a2ce32e5ef1492888d083dd932004876a1a61eed8c3ecd89062c61f4120",
+    "paths": [
+      "/images/files_new/mp/gd/",
+      "/images/namo/",
+      "/images/ctgry_js/"
+    ],
+    "auto_check": true
+  },
+  "web.tradekorea.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 비상업적 교육용 허용 확인, 표본 실측",
+    "sha256": "9152ed1a45eac03dd590be84706733c6d8bdbac809719fc1930a788d803b1bc3",
+    "paths": [
+      "/product/"
+    ],
+    "auto_check": true
+  },
+  "cdn.komachine.com": {
+    "owner": "B",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 공개 상품 이미지와 상품 첨부 승인 · 회사 자료 제외",
+    "product_catalog": true,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [
+      "/media/product-desc-image/",
+      "/media/product-desc/",
+      "/media/product/",
+      "/media/product-catalog/"
+    ],
+    "reviewed_robots": 403,
+    "auto_check": true
+  },
+  "pimg2.daara.co.kr": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "다아라 사진·상단 HTTPS PDF 실측 · HTTP는 상품 1642899의 PDF 1개만 예외 · 폴더 요청 금지",
+    "sha256": "b9757c56fa79d05f921999fd6829a06abea11e21cb59c43d42246e368bd08297",
+    "paths": [
+      "/mc2/mem_img/",
+      "/mc2/prod_img/",
+      "/mc/prod_img/",
+      "/mc/mem_img/"
+    ],
+    "auto_check": true,
+    "public11": true
+  },
+  "godomall-storage.cdn-nhncommerce.com": {
+    "owner": "C",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 대단해 상품번호 일치 이미지 전용 승인 · robots 401과 이미지 200 실측",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [
+      "/96fa7bd66c5549ed75c07b031964b927/goods/"
+    ],
+    "reviewed_robots": 401,
+    "auto_check": true
+  },
+  "cdn-saas-web-116-236.cdn-nhncommerce.com": {
+    "owner": "C",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 대단해 상세 그림 전용 승인 · robots 302 추적 안 함, 이미지 200 실측",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [
+      "/tanhaytr7677_godomall_com/data/editor/goods/"
+    ],
+    "reviewed_robots": 302,
+    "auto_check": true
+  },
+  "filebroker-src.aliexpress.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 개별 상품 연결과 실제 응답을 확인한 공개 자료",
+    "sha256": "2586fa27b9ff7aa47d207094fa564e21e94181ee1cf9d38c8dddceb07a146354",
+    "paths": [],
+    "auto_check": true,
+    "public11_only": true,
+    "public11": true
+  },
+  "wikimedia.org": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 개별 상품 연결과 실제 응답을 확인한 공개 자료",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [],
+    "auto_check": true,
+    "public11_only": true,
+    "public11": true
+  },
+  "upload.wikimedia.org": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 개별 상품 연결과 실제 응답을 확인한 공개 자료",
+    "sha256": "a022b0e1925a34a5ae89792949a030aca3358b526ec8c9dfe7edd39bf8bdd579",
+    "paths": [],
+    "auto_check": true,
+    "public11_only": true,
+    "public11": true
+  },
+  "hifluxshop.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-20 상품이 직접 연결한 원본 경로 및 응답 대조",
+    "sha256": "0649c9e6494e920385b509e32be306bc553260958920b3606c3a26b625bfa53f",
+    "paths": [],
+    "auto_check": true
+  },
+  "media.digikey.com": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-20 상품이 직접 연결한 원본 경로 및 응답 대조",
+    "sha256": "bc3030d71f8502a4ce86fdc03fd38b221ecb72017713176b8edeec0b543a0526",
+    "paths": [],
+    "auto_check": true
+  },
+  "pimg.daara.co.kr": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-20 상품이 직접 연결한 원본 경로 및 응답 대조",
+    "sha256": "b9757c56fa79d05f921999fd6829a06abea11e21cb59c43d42246e368bd08297",
+    "paths": [],
+    "auto_check": true
+  },
+  "www.fresnelfactory.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-20 상품이 직접 연결한 원본 경로 및 응답 대조",
+    "sha256": "210caa3d32a501c7c2208d13a4f44d3073cc5a1196c9280346be4d627a739ee9",
+    "paths": [],
+    "auto_check": true
+  },
+  "www.skyworksinc.com": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-20 상품이 직접 연결한 원본 경로 및 응답 대조",
+    "sha256": "3e86719a27b1914ff1e24be939a508850b0906b1e8634097c64920fbaeac1d2e",
+    "paths": [],
+    "auto_check": true
+  },
+  "www.ti.com": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-20 상품이 직접 연결한 원본 경로 및 응답 대조",
+    "sha256": "30ee24c11394881dfe106c1e8cde658261b0f225b44e81a93012fd6d62744ffe",
+    "paths": [],
+    "auto_check": true
+  },
+  "www.zedflo.com.au": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "tradeKorea 본문이 연결한 제조사 사진만 · 2026-12-20 실측",
+    "sha256": "c6817c97a2135dd4236b88ada76610e218b34edafecf422f1aa0064ed767f39c",
+    "paths": [],
+    "auto_check": true
+  },
+  "pimg3.daara.co.kr": {
+    "owner": "D",
+    "delay": 20,
+    "enabled": true,
+    "review": "다아라 확대 사진 /exhi/cyber/ PNG·JPG · 상품 직접 참조 실측",
+    "sha256": "b9757c56fa79d05f921999fd6829a06abea11e21cb59c43d42246e368bd08297",
+    "paths": [],
+    "auto_check": true
+  },
+  "www.s-pack.kr": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "tradeKorea 상품 설명에서 직접 연결한 에디터 이미지 실측",
+    "sha256": "821c3593f7664ad6c524b93856f46ac2a8d081642aaf99bdb27fedfac109f1e3",
+    "paths": [],
+    "auto_check": true
+  },
+  "m.media-amazon.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "tradeKorea에서 제품 설명에 직접 포함된 사진 경로만 실측",
+    "sha256": "27f3dee1103ee947f008bbfd953cfd836b371404218d16c37d251b4001c093fa",
+    "paths": [],
+    "auto_check": true
+  },
+  "ai.esmplus.com": {
+    "owner": "A",
+    "delay": 20,
+    "enabled": true,
+    "review": "2026-12-19 개별 상품 연결과 실제 응답을 확인한 공개 자료",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "paths": [],
+    "auto_check": true,
+    "public11_only": true,
+    "public11": true
+  }
+}

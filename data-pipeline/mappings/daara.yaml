@@ -1,0 +1,53 @@
+source_id: daara
+version: "1.0"
+rules:
+  - id: detail_frame_html
+    source_field_ids: ["L0:detail_html"]
+    match: {kind: "json",path: "/html"}
+    scope: {within: "document",value: "self"}
+    operation: copy_raw
+    target: {context: "product_context",kind: "detail_frame_html"}
+    on_ambiguous: held
+    constraints: {raw_type: "string"}
+  - id: hidden_number
+    source_field_ids: ["F00525"]
+    match: {kind: "dom",tag: "input",attributes: {name: "no",type: "hidden"},attribute: "value"}
+    scope: {within: "document",value: "attribute"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: number_row
+    source_field_ids: ["F00222"]
+    match: {kind: "dom",tag: "th",attributes: {scope: "row"},text_exact: "제품 번호"}
+    scope: {within: "tr",value: "same_row"}
+    operation: map_exact
+    target: {context: "listing",kind: "source_listing_key"}
+    on_ambiguous: held
+  - id: model_row
+    source_field_ids: ["F00216"]
+    match: {kind: "dom",tag: "th",attributes: {scope: "row"},text_exact: "모델명"}
+    scope: {within: "tr",value: "same_row"}
+    operation: map_exact
+    target: {context: "product_context",kind: "model_raw"}
+    on_ambiguous: held
+  - id: brand_row
+    source_field_ids: ["F00218"]
+    match: {kind: "dom", tag: "th",attributes: {scope: "row"},text_exact: "브랜드"}
+    scope: {within: "tr", value: "same_row"}
+    operation: map_exact
+    target: {context: "party_context",kind: "brand_raw"}
+    on_ambiguous: held
+  - id: manufacturer_row
+    source_field_ids: ["F00221"]
+    match: {kind: "dom", tag: "th",attributes: {scope: "row"},text_exact: "제조사"}
+    scope: {within: "tr", value: "same_row"}
+    operation: map_exact
+    target: {context: "party_context",kind: "manufacturer_raw"}
+    on_ambiguous: held
+  - id: title_raw
+    source_field_ids: ["F00447"]
+    match: {kind: "dom", tag: "meta",attributes: {property: "og:title"},attribute: "content"}
+    scope: {within: "document", value: "attribute"}
+    operation: map_exact
+    target: {context: "product_context",kind: "title_raw"}
+    on_ambiguous: held
