@@ -1,6 +1,8 @@
 import hashlib
 import json
 from functools import partial
+from io import BytesIO
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 
 import boto3
@@ -67,9 +69,13 @@ def job(tmp_path, env, monkeypatch, capsys):
 
         monkeypatch.setattr(assets_cli, "aws_client", client)
 
-        def run(doc, version=1, *, expected=None, contract="v6.0"):
+        def run(doc, version=1, *, expected=None, contract="v6.0", prefix=None):
             raw = json.dumps(doc).encode()
-            (tmp_path / "review.json").write_bytes(raw)
+            if prefix is None:
+                (tmp_path / "review.json").write_bytes(raw)
+                source = ["--review-dir", str(tmp_path)]
+            else:
+                source = ["--review-s3-prefix", prefix]
             conn = MagicMock()
             conn.return_value.__enter__.return_value = database(f"private-definition-{version}")
             monkeypatch.setattr(assets_cli, "connect_db", conn)
@@ -77,8 +83,7 @@ def job(tmp_path, env, monkeypatch, capsys):
             result = cli.main(
                 [
                     "bundle-assets",
-                    "--review-dir",
-                    str(tmp_path),
+                    *source,
                     "--review-sha256",
                     expected if expected is not None else digest(raw),
                     *mode,
@@ -161,5 +166,139 @@ def test_bad_input_never_signs_or_writes(job, tmp_path, monkeypatch):
     assert run(doc) == 1
     (tmp_path / "graph.dump").unlink()
     assert run(doc) == 1
+    sign.assert_not_called()
+    put.assert_not_called()
+
+
+PREFIX = "private-bad-input/v1"
+
+
+def upload(s3, directory, doc):
+    graph = "graph.cypher" if doc["graph"]["delta"] else "graph.dump"
+    for name in ["review.json", graph, "vectors.jsonl"]:
+        body = (
+            json.dumps(doc).encode() if name == "review.json" else (directory / name).read_bytes()
+        )
+        s3.put_object(Bucket="raw", Key=f"{PREFIX}/{name}", Body=body)
+
+
+@pytest.fixture
+def downloads(job, tmp_path, monkeypatch):
+    run, s3, kms = job
+    s3.create_bucket(Bucket="raw")
+    scratch = tmp_path / "downloads"
+    scratch.mkdir()
+    monkeypatch.setattr(assets_cli, "TemporaryDirectory", partial(TemporaryDirectory, dir=scratch))
+
+    def receive(doc, version=1, *, prefix=PREFIX, **kwargs):
+        result = run(doc, version, prefix=prefix, **kwargs)
+        assert not list(scratch.iterdir())
+        return result
+
+    return receive, s3, kms
+
+
+def test_s3_publish_and_replay(downloads, tmp_path, monkeypatch):
+    receive, s3, kms = downloads
+    get = MagicMock(wraps=s3.get_object)
+    put = MagicMock(wraps=s3.put_object)
+    sign = MagicMock(wraps=kms.sign)
+    monkeypatch.setattr(s3, "get_object", get)
+    monkeypatch.setattr(kms, "sign", sign)
+    for version, graph in [(1, "graph.dump"), (2, "graph.cypher")]:
+        doc = prepare(tmp_path, version)
+        upload(s3, tmp_path, doc)
+        get.reset_mock()
+        assert receive(doc, version, prefix=PREFIX + "/") == 0
+        assert [c.kwargs["Key"] for c in get.call_args_list if c.kwargs["Bucket"] == "raw"] == [
+            f"{PREFIX}/{name}" for name in ("review.json", graph, "vectors.jsonl")
+        ]
+        before = read(s3)
+        assert read_payload(before)["bundle_version"] == version
+        with monkeypatch.context() as patch:
+            patch.setattr(s3, "put_object", put)
+            assert receive(doc, version) == 0
+            put.assert_not_called()
+        assert read(s3) == before and sign.call_count == version
+
+
+def test_s3_failures_preserve_manifest(downloads, tmp_path, monkeypatch):
+    receive, s3, kms = downloads
+    first = prepare(tmp_path)
+    upload(s3, tmp_path, first)
+    assert receive(first) == 0
+    before = read(s3)
+    doc = prepare(tmp_path, 2)
+    upload(s3, tmp_path, doc)
+    get = s3.get_object
+    calls = []
+
+    def fetch(**kw):
+        if kw["Bucket"] != "raw":
+            return get(**kw)
+        name = kw["Key"].split("/")[-1]
+        calls.append(name)
+        if name == missing:
+            raise s3.exceptions.NoSuchKey({}, "GetObject")
+        if name == broken:
+            return {"Body": BytesIO(b"corrupt")}
+        if name == interrupted:
+            return {"Body": partial_body}
+        return get(**kw)
+
+    partial_body = MagicMock()
+    partial_body.read.side_effect = [b"partial", TimeoutError("private-bad-input")]
+    with monkeypatch.context() as patch:
+        sign = MagicMock()
+        put = MagicMock()
+        patch.setattr(kms, "sign", sign)
+        patch.setattr(s3, "put_object", put)
+        patch.setattr(s3, "get_object", fetch)
+        missing = broken = interrupted = None
+        assert receive(doc, 2, expected="0" * 64) == 1
+        assert calls == ["review.json"]
+        for name in ("review.json", "graph.cypher", "vectors.jsonl"):
+            missing, broken = name, None
+            assert receive(doc, 2) == 1
+            missing, broken = None, name
+            assert receive(doc, 2) == 1
+        broken, interrupted = None, "vectors.jsonl"
+        assert receive(doc, 2) == 1
+        partial_body.close.assert_called_once()
+        sign.assert_not_called()
+        put.assert_not_called()
+        assert read(s3) == before
+    assert receive(doc, 2) == 0
+    assert read_payload(read(s3))["bundle_version"] == 2
+
+
+def test_s3_prefix_and_source_exclusion(downloads, tmp_path, monkeypatch):
+    receive, s3, _ = downloads
+    get = MagicMock()
+    monkeypatch.setattr(s3, "get_object", get)
+    doc = prepare(tmp_path)
+    for prefix in ("", "/raw", "s3://elsewhere/folder", "folder/../other", "a//b", "./a", "a\\b"):
+        assert receive(doc, prefix=prefix) == 1
+    get.assert_not_called()
+    for options in ([], ["--review-dir", str(tmp_path), "--review-s3-prefix", PREFIX]):
+        with pytest.raises(SystemExit) as error:
+            cli.main(["bundle-assets", "--initial", "--review-sha256", "0" * 64, *options])
+        assert error.value.code == 2
+
+
+def test_s3_vector_rejection_closes_file_before_cleanup(downloads, tmp_path, monkeypatch):
+    receive, s3, kms = downloads
+    doc = prepare(tmp_path)
+    path = tmp_path / "vectors.jsonl"
+    row = json.loads(path.read_bytes())
+    row["vector"] = [1.0]
+    path.write_bytes(json.dumps(row).encode())
+    doc["vectors_sha256"] = digest(path.read_bytes())
+    upload(s3, tmp_path, doc)
+    sign = MagicMock()
+    put = MagicMock()
+    monkeypatch.setattr(kms, "sign", sign)
+    monkeypatch.setattr(s3, "put_object", put)
+    assert receive(doc) == 1
     sign.assert_not_called()
     put.assert_not_called()

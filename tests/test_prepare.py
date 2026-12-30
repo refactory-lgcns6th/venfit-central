@@ -267,13 +267,16 @@ def test_failed_snapshot_preserves_previous_and_releases_lock(ledger, database, 
 
 
 @pytest.mark.services
-def test_approved_snapshot_to_assets_cli(ledger, database, tmp_path, monkeypatch, env, capsys):
+@pytest.mark.parametrize("from_s3", [False, True])
+def test_approved_snapshot_to_assets_cli(
+    ledger, database, tmp_path, monkeypatch, env, capsys, from_s3
+):
     import json
 
     import boto3
     from moto import mock_aws
     from test_assets import BUCKET, MODEL, LocalKey, read
-    from test_assets_cli import digest, prepare
+    from test_assets_cli import PREFIX, digest, prepare, upload
 
     from bundle import assets_cli, preview
     from bundle.manifest import read_payload
@@ -306,14 +309,19 @@ def test_approved_snapshot_to_assets_cli(ledger, database, tmp_path, monkeypatch
             vectors_sha256=digest(row),
         )
         raw = json.dumps(doc).encode()
-        (tmp_path / "review.json").write_bytes(raw)
+        if from_s3:
+            s3.create_bucket(Bucket=env["RAW_BUCKET"])
+            upload(s3, tmp_path, doc)
+            source = ["--review-s3-prefix", PREFIX]
+        else:
+            (tmp_path / "review.json").write_bytes(raw)
+            source = ["--review-dir", str(tmp_path)]
         assert (
             cli.main(
                 [
                     "bundle-assets",
                     "--initial",
-                    "--review-dir",
-                    str(tmp_path),
+                    *source,
                     "--review-sha256",
                     digest(raw),
                 ]

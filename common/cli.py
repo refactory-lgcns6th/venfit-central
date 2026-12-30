@@ -49,7 +49,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     assets = subparsers.add_parser(
         "bundle-assets", help="검수한 업체와 추천 자료 통합 발행", allow_abbrev=False
     )
-    assets.add_argument("--review-dir", required=True, help="로컬 검수 폴더")
+    source = assets.add_mutually_exclusive_group(required=True)
+    source.add_argument("--review-dir", help="로컬 검수 폴더")
+    source.add_argument("--review-s3-prefix", help="RAW_BUCKET 안의 검수 폴더 경로")
     assets.add_argument("--review-sha256", required=True, help="별도로 확인한 검수 목록 SHA-256")
     for command_parser in (plan, assets):
         mode = command_parser.add_mutually_exclusive_group(required=True)

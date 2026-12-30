@@ -124,6 +124,23 @@ python -m common.cli bundle-assets --review-dir "$REVIEW_DIR" --review-sha256 "$
 
 명령은 검수 목록과 파일의 일치 여부를 확인한다. 그래프 복원과 변경문 안전성 검수는 목록 승인 전에 수행한다. 실행 중 미리보기와 발행은 같은 잠금을 쓴다. 실패하면 마지막 정상 목록을 확인하고 원인 해소 후 같은 입력으로 재시도한다. 충돌한 파일은 덮어쓰지 않는다.
 
+#### S3 검수 폴더로 실행하기
+
+배치에서 로컬 폴더 대신 `--review-s3-prefix`를 지정할 수 있다. 두 입력 방식 중 하나만 사용한다.
+이 명령도 **실제로 발행**한다. 아래는 갱신 예시이며 최초 공급은 `--previous-contract v6.0` 대신 `--initial`을 쓴다.
+
+```bash
+python -m common.cli bundle-assets --review-s3-prefix "$REVIEW_PREFIX" --review-sha256 "$REVIEW_SHA256" --previous-contract v6.0
+```
+
+`REVIEW_PREFIX`는 설정된 `RAW_BUCKET` 안의 상대 경로다. 버킷 이름과 `s3://`는 넣지 않는다.
+검수자에게 별도로 받은 SHA-256으로 `review.json`을 먼저 확인한다.
+이후 목록에서 지정한 종류의 그래프 한 개와 `vectors.jsonl`만 내려받아 해시를 검증한다.
+정의 원문이 포함되므로 검수 폴더 접근을 제한하고, 배치에는 기존 발행용 임시 공간 외에 검수 파일 크기만큼 여유를 둔다.
+
+수신이 실패하면 서명과 배포 저장 전에 중단한다. 성공과 실패 모두 종료 시 임시 폴더를 정리한다.
+파일과 권한을 확인한 뒤 같은 경로와 검수 해시로 재시도한다. 자료가 바뀌면 새로 검수한다.
+
 ## 노트북에서 돌리기
 
 [uv](https://docs.astral.sh/uv/)와 Docker가 필요하다. Python 3.12는 uv가 받는다.
