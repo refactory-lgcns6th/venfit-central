@@ -156,7 +156,7 @@ python -m common.cli bundle-assets --review-dir "$REVIEW_DIR" --review-sha256 "$
 이 명령도 **실제로 발행**한다. 아래는 갱신 예시이며 최초 공급은 `--previous-contract v6.0` 대신 `--initial`을 쓴다.
 
 ```bash
-REVIEW_PREFIX="$JOB_PREFIX/review"
+REVIEW_PREFIX="${JOB_PREFIX%/}/review"
 python -m common.cli bundle-assets --review-s3-prefix "$REVIEW_PREFIX" --review-sha256 "$REVIEW_SHA256" --previous-contract v6.0
 ```
 
