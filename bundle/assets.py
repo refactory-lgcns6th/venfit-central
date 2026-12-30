@@ -74,13 +74,37 @@ def _vendor_refs(base, tables, root):
     return terms, schema_ids
 
 
-def write_embeddings(path, terms, rows, dimension):
-    """UUID 오름차순의 (term_id, 정의, 벡터) 입력. 정의 원문은 쓰지 않는다."""
+def _validated_vectors(terms, rows, dimension):
     _require(type(dimension) is int and 0 < dimension <= 2**31 - 1 and terms, "임베딩 크기 오류")
-    ids = []
-    values = array("f")
     count = 0
     prev = ""
+    for term, definition, vector in rows:
+        _require(
+            term in terms
+            and term > prev
+            and definition == terms[term]
+            and isinstance(definition, str)
+            and definition.strip(),
+            "표현·정의 또는 키 순서 불일치",
+        )
+        _require(len(vector) == dimension, "벡터 차원 불일치")
+        for value in vector:
+            _require(
+                not isinstance(value, bool)
+                and math.isfinite(value)
+                and abs(value) <= 3.4028234663852886e38,
+                "float32 범위 오류",
+            )
+        prev = term
+        count += 1
+        yield term, vector
+    _require(count == len(terms), "정의 벡터 누락")
+
+
+def write_embeddings(path, terms, rows, dimension):
+    """UUID 오름차순의 (term_id, 정의, 벡터) 입력. 정의 원문은 쓰지 않는다."""
+    ids = []
+    values = array("f")
     with pq.ParquetWriter(path, VECTOR_SCHEMA, compression="zstd", use_dictionary=False) as writer:
 
         def flush():
@@ -90,33 +114,14 @@ def write_embeddings(path, terms, rows, dimension):
             )
             writer.write_batch(pa.record_batch([pa.array(ids), vectors], schema=VECTOR_SCHEMA))
 
-        for term, definition, vector in rows:
-            _require(
-                term in terms
-                and term > prev
-                and definition == terms[term]
-                and isinstance(definition, str)
-                and definition.strip(),
-                "표현·정의 또는 키 순서 불일치",
-            )
-            _require(len(vector) == dimension, "벡터 차원 불일치")
-            for value in vector:
-                _require(
-                    not isinstance(value, bool)
-                    and math.isfinite(value)
-                    and abs(value) <= 3.4028234663852886e38,
-                    "float32 범위 오류",
-                )
+        for term, vector in _validated_vectors(terms, rows, dimension):
             values.extend(vector)
             ids.append(term)
-            prev = term
-            count += 1
             if len(ids) == GROUP:
                 flush()
                 ids, values = [], array("f")
         if ids:
             flush()
-    _require(count == len(terms), "정의 벡터 누락")
 
 
 def _schemas(documents, ids, root, files):
@@ -153,7 +158,7 @@ def _schemas(documents, ids, root, files):
     return [found[k] for k in sorted(found)]
 
 
-def _graph(source, old, root, files, check_graph, vendor_sha256):
+def _validate_graph_metadata(source):
     v = source.version
     _require(type(v) is int and 0 < v < 2**63 and type(source.delta) is bool, "그래프 판본 오류")
     _require(
@@ -167,6 +172,11 @@ def _graph(source, old, root, files, check_graph, vendor_sha256):
         ),
         "그래프 이름 오류",
     )
+
+
+def _graph(source, old, root, files, check_graph, vendor_sha256):
+    _validate_graph_metadata(source)
+    v = source.version
     last = last_version(old) if old else 0
     _require(v == last or v == last + 1, "그래프 판본 공백 또는 역행")
     key = f"graph/delta-v{v}.cypher" if source.delta else f"graph/base-v{v}.dump"
