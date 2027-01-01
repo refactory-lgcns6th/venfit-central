@@ -124,7 +124,9 @@ def write_embeddings(path, terms, rows, dimension):
             flush()
 
 
-def _schemas(documents, ids, root, files):
+def _schemas(documents, ids, root, files, previous=()):
+    before = {item["spec_type"]: item for item in previous}
+    _require(len(before) == len(previous), "이전 배포 목록의 규격 종류 중복")
     found = {}
     arrays = ("nodes", "relations", "properties", "units")
     for doc in documents:
@@ -144,7 +146,6 @@ def _schemas(documents, ids, root, files):
             and all(isinstance(doc[k], list) for k in arrays),
             "스키마 형식 오류",
         )
-        key = f"schema/{name}.json"
         path = root / f"schema-{len(found)}.json"
         path.write_text(
             json.dumps(
@@ -152,9 +153,18 @@ def _schemas(documents, ids, root, files):
             ),
             encoding="utf-8",
         )
-        found[name] = {"spec_type": name, "key": key, "sha256": _digest(path)}
+        digest = _digest(path)
+        prior = before.get(name)
+        key = f"schema/{name}/{digest}.json"
+        if prior and prior["sha256"] == digest:
+            _require(prior["key"] in (f"schema/{name}.json", key), "이전 규격 파일 경로 오류")
+            key = prior["key"]
+        if key != f"schema/{name}.json":
+            _require(name not in (".", ".."), "규격 종류 오류")
+        found[name] = {"spec_type": name, "key": key, "sha256": digest}
         files[key] = path
     _require(found, "스키마 누락")
+    _require(before.keys() <= found.keys(), "기존 스키마 제거 불가")
     return [found[k] for k in sorted(found)]
 
 
@@ -327,10 +337,7 @@ def publish_assets(
                 if datasets.get("term_embedding"):
                     definitions_changed = _vendor_refs(base, tables, root)[0] != terms
         _require(last_version(vendor) == vendor_version, "업체 판본 불일치")
-        docs = _schemas(schemas, ids, root, files)
-        _require(
-            all(item in docs for item in payload["schemas"]), "고정 스키마 경로 변경 또는 제거 불가"
-        )
+        docs = _schemas(schemas, ids, root, files, payload["schemas"])
         new_graph = _graph(graph, datasets.get("graph"), root, files, check_graph, digest)
         path = root / "emb.parquet"
         write_embeddings(path, terms, vectors, dimension)
