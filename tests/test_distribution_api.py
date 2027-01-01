@@ -621,14 +621,14 @@ def test_log_has_no_key_signal_or_url(api, caplog):
 
 def test_asset_files_only_after_publication(api, tmp_path, monkeypatch):
     from test_assets import BUCKET as asset_bucket
-    from test_assets import LocalKey, setup
+    from test_assets import SCHEMA, SCHEMA_KEY, LocalKey, schema_key, setup
 
     client = boto3.client("s3", region_name="us-east-1")
     dump = tmp_path / "sample.dump"
     dump.write_bytes(b"synthetic")
     run = setup(client, LocalKey(), dump)
     monkeypatch.setattr(api, "BUCKET", asset_bucket)
-    files = ["schema/bolt.json", "graph/base-v1.dump", "term_embedding/full-v1.parquet"]
+    files = [SCHEMA_KEY, "graph/base-v1.dump", "term_embedding/full-v1.parquet"]
     for key in files:
         assert get_file(api, key)[0] == 403
     assert run() == 3
@@ -637,6 +637,13 @@ def test_asset_files_only_after_publication(api, tmp_path, monkeypatch):
         status, reply = get_file(api, key)
         assert status == 200 and urlsplit(reply["file_url"]).path == "/" + key
     assert get_file(api, "graph/delta-v2.cypher")[0] == 403
+
+    updated = dict(SCHEMA, units=["mm"])
+    assert run(schemas=[updated]) == 4
+    assert get_file(api, SCHEMA_KEY)[0] == 403
+    new_key = schema_key(updated)
+    status, reply = get_file(api, new_key)
+    assert status == 200 and urlsplit(reply["file_url"]).path == "/" + new_key
 
 
 def test_pending_vendor_and_assets_stay_hidden_until_same_put(api, tmp_path, monkeypatch):

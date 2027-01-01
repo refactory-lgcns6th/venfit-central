@@ -33,6 +33,14 @@ SCHEMA = dict(
 )
 
 
+def schema_key(doc):
+    body = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    return f"schema/{doc['specType']}/{hashlib.sha256(body).hexdigest()}.json"
+
+
+SCHEMA_KEY = schema_key(SCHEMA)
+
+
 class LocalKey:
     algorithm = ec.ECDSA(utils.Prehashed(hashes.SHA256()))
 
@@ -159,6 +167,7 @@ def test_inputs_fail_before_write(job, monkeypatch):
         dict(schemas=[dict(SCHEMA, graphSchemaVersionId=99)]),
         dict(schemas=[dict(SCHEMA, nodes=None)]),
         dict(schemas=[dict(SCHEMA, specType="../bolt")]),
+        dict(schemas=[dict(SCHEMA, specType="..")]),
         dict(check_graph=lambda *_: False),
         dict(graph=replace(graph(path), sha256="0" * 64)),
         dict(vectors=[]),
@@ -179,7 +188,7 @@ def test_immutable_history(job):
     assert run() == 3
     before = read(s3)
     for change in [
-        dict(schemas=[dict(SCHEMA, units=["mm"])]),
+        dict(schemas=[dict(SCHEMA, specType="nut")]),
         dict(graph=graph(path, 3)),
         dict(model_id="other"),
     ]:
@@ -189,6 +198,46 @@ def test_immutable_history(job):
     with pytest.raises(BundleError):
         run()
     assert read(s3) == before
+
+
+def test_versioned_schema_keeps_legacy_keys_and_can_restore_previous_content(job):
+    run, s3, _ = job
+    assert run() == 3
+    legacy_key = "schema/bolt.json"
+    original = read(s3, SCHEMA_KEY)
+    s3.put_object(Bucket=BUCKET, Key=legacy_key, Body=original)
+    payload = read_payload(read(s3))
+    payload["schemas"][0]["key"] = legacy_key
+    legacy_manifest = sign(run.args[2], "local", json.dumps(payload).encode())
+    s3.put_object(Bucket=BUCKET, Key=MANIFEST_KEY, Body=legacy_manifest)
+
+    assert run() is None
+    assert read(s3) == legacy_manifest
+    other = dict(SCHEMA, specType="nut")
+    assert run(schemas=[SCHEMA, other]) == 4
+    assert [entry["key"] for entry in read_payload(read(s3))["schemas"]] == [
+        legacy_key,
+        schema_key(other),
+    ]
+
+    updated = dict(SCHEMA, units=["mm"])
+    before = read(s3)
+    s3.put_object(Bucket=BUCKET, Key=schema_key(updated), Body=b"wrong bytes")
+    with pytest.raises(BundleError):
+        run(schemas=[updated, other])
+    assert read(s3) == before and read(s3, legacy_key) == original
+    s3.delete_object(Bucket=BUCKET, Key=schema_key(updated))
+
+    assert run(schemas=[updated, other]) == 5
+    assert [entry["key"] for entry in read_payload(read(s3))["schemas"]] == [
+        schema_key(updated),
+        schema_key(other),
+    ]
+    assert run(schemas=[updated, other]) is None
+    assert run(schemas=[SCHEMA, other]) == 6
+    assert read_payload(read(s3))["schemas"][0]["key"] == SCHEMA_KEY
+    assert read(s3, legacy_key) == read(s3, SCHEMA_KEY) == original
+    assert json.loads(read(s3, schema_key(updated))) == updated
 
 
 @pytest.mark.parametrize("key", ["vendor/full-v1.tar", "vendor/delta-v2.tar", MANIFEST_KEY])
@@ -205,7 +254,7 @@ def test_missing_or_broken(job, key):
     assert s3.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 2
 
 
-@pytest.mark.parametrize("key", ["schema/bolt.json", MANIFEST_KEY])
+@pytest.mark.parametrize("key", [SCHEMA_KEY, MANIFEST_KEY])
 def test_recovers_after_failure(job, key, monkeypatch):
     run, s3, _ = job
     before = read(s3)
@@ -231,7 +280,7 @@ def test_recovers_after_failure(job, key, monkeypatch):
 def test_unlisted_conflict(job):
     run, s3, _ = job
     before = read(s3)
-    key = "schema/bolt.json"
+    key = SCHEMA_KEY
     s3.put_object(Bucket=BUCKET, Key=key, Body=b"other")
     with pytest.raises(BundleError):
         run()
@@ -282,7 +331,7 @@ def test_broken_prior_graph_and_missing_object(job):
         run(graph=graph(path, 2))
     assert read(s3) == broken
     s3.put_object(Bucket=BUCKET, Key=MANIFEST_KEY, Body=good)
-    s3.delete_object(Bucket=BUCKET, Key="schema/bolt.json")
+    s3.delete_object(Bucket=BUCKET, Key=SCHEMA_KEY)
     with pytest.raises(BundleError):
         run(graph=graph(path, 2))
     assert read(s3) == good
@@ -471,7 +520,7 @@ def test_combined_first_publication(job, monkeypatch, race):
         "vendor/full-v1.tar",
         "graph/base-v1.dump",
         "term_embedding/full-v1.parquet",
-        "schema/bolt.json",
+        SCHEMA_KEY,
         MANIFEST_KEY,
     ]
 
