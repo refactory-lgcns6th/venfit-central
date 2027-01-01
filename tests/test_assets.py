@@ -167,6 +167,7 @@ def test_inputs_fail_before_write(job, monkeypatch):
         dict(schemas=[dict(SCHEMA, graphSchemaVersionId=99)]),
         dict(schemas=[dict(SCHEMA, nodes=None)]),
         dict(schemas=[dict(SCHEMA, specType="../bolt")]),
+        dict(schemas=[dict(SCHEMA, specType="..")]),
         dict(check_graph=lambda *_: False),
         dict(graph=replace(graph(path), sha256="0" * 64)),
         dict(vectors=[]),

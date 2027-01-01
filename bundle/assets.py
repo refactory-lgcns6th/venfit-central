@@ -124,9 +124,11 @@ def write_embeddings(path, terms, rows, dimension):
             flush()
 
 
-def _schemas(documents, ids, root, files, previous=()):
-    before = {item["spec_type"]: item for item in previous}
-    _require(len(before) == len(previous), "이전 배포 목록의 규격 종류 중복")
+def _schemas(documents, ids, root, files, previous=None):
+    before = {}
+    if previous is not None:
+        before = {item["spec_type"]: item for item in previous}
+        _require(len(before) == len(previous), "이전 배포 목록의 규격 종류 중복")
     found = {}
     arrays = ("nodes", "relations", "properties", "units")
     for doc in documents:
@@ -155,12 +157,18 @@ def _schemas(documents, ids, root, files, previous=()):
         )
         digest = _digest(path)
         prior = before.get(name)
-        key = f"schema/{name}/{digest}.json"
-        if prior and prior["sha256"] == digest:
-            _require(prior["key"] in (f"schema/{name}.json", key), "이전 규격 파일 경로 오류")
-            key = prior["key"]
-        if key != f"schema/{name}.json":
-            _require(name not in (".", ".."), "규격 종류 오류")
+        legacy_key = f"schema/{name}.json"
+        key = legacy_key
+        # 검수 단계에는 이전 목록이 없으므로 발행 키를 정하지 않는다.
+        if previous is not None:
+            versioned_key = f"schema/{name}/{digest}.json"
+            if prior and prior["sha256"] == digest:
+                _require(prior["key"] in (legacy_key, versioned_key), "이전 규격 파일 경로 오류")
+                key = prior["key"]
+            else:
+                key = versioned_key
+            if key == versioned_key:
+                _require(name not in (".", ".."), "규격 종류 오류")
         found[name] = {"spec_type": name, "key": key, "sha256": digest}
         files[key] = path
     _require(found, "스키마 누락")

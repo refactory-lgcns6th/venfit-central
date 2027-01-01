@@ -134,6 +134,19 @@ def candidate(tmp_path):
     return plan, source, output
 
 
+@pytest.mark.parametrize("spec_type", [".", ".."])
+def test_review_can_prepare_an_existing_legacy_schema(settings, candidate, spec_type):
+    plan, source, output = candidate
+    metadata = source / "metadata.json"
+    doc = json.loads(metadata.read_bytes())
+    doc["schemas"][0]["specType"] = spec_type
+    metadata.write_bytes(json.dumps(doc).encode())
+
+    review.prepare(settings, plan, source, output)
+    published = json.loads((output / "review.json").read_bytes())
+    assert published["schemas"][0]["specType"] == spec_type
+
+
 @pytest.mark.parametrize(
     "case", ["stale", "failed", "truncated", "mixed", "wrong_logger", "bad_version"]
 )
